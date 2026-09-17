@@ -27,7 +27,9 @@ export const whatsappClient = new Client({
             '--no-first-run',
             '--no-zygote',
             '--single-process',
-            '--disable-gpu'
+            '--disable-gpu',
+            '--disable-web-security',
+            '--js-flags="--max-old-space-size=100"'
         ]
     }
 });
