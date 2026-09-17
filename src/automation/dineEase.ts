@@ -29,8 +29,7 @@ const userPages = new Map<number, { context: BrowserContext, page: Page }>();
 
 const getBrowser = async () => {
     if (!browser) {
-        // Run in visible mode with slowMo so you can see it acting in real-time
-        browser = await chromium.launch({ headless: true, slowMo: 50 });
+        browser = await chromium.launch({ headless: true });
     }
     return browser;
 };
@@ -82,9 +81,8 @@ export const scrapeAvailableFood = async (employee: Employee, selectedMeal: stri
     try {
         const page = await getOrCreateUserPage(employee);
 
-        // Navigate to the meal category
         await page.click(SELECTORS.MEAL_CATEGORY(selectedMeal));
-        await page.waitForTimeout(3000); // Wait for menu to load
+        await page.waitForSelector(SELECTORS.FOOD_ITEM, { timeout: 10000 }).catch(() => {});
 
         // Extract food items
         const foodElements = await page.$$(SELECTORS.FOOD_ITEM);
@@ -118,7 +116,7 @@ export const addToPlateAndVerify = async (employee: Employee, state: Conversatio
         const page = await getOrCreateUserPage(employee);
 
         await page.click(SELECTORS.MEAL_CATEGORY(state.selectedMeal!));
-        await page.waitForTimeout(3000);
+        await page.waitForSelector(SELECTORS.FOOD_ITEM, { timeout: 10000 }).catch(() => {});
 
         // Find specific food
         const foodItems = await page.$$(SELECTORS.FOOD_ITEM);
@@ -137,7 +135,6 @@ export const addToPlateAndVerify = async (employee: Employee, state: Conversatio
         const addBtn = await targetFood.$(SELECTORS.ADD_TO_PLATE_BTN);
         if (addBtn) {
             await addBtn.click();
-            await page.waitForTimeout(2000); // Wait for modal or update
         } else {
             throw new Error('Add to plate button not found.');
         }
