@@ -6,6 +6,14 @@ import { startTimeoutSweeper } from './bot/timeouts';
 
 import express from 'express';
 
+process.on('uncaughtException', (err) => {
+    console.error('CRITICAL: Uncaught Exception:', err);
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+    console.error('CRITICAL: Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
 const main = async () => {
     // 1. Initialize WhatsApp Client
     initWhatsApp();
