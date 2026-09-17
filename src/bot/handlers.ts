@@ -54,19 +54,23 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
             return;
         }
 
+        if (text === 'HI' || text === 'HELLO' || text === 'START') {
+            await closeUserPage(employee.id);
+            await resetState(employee.id);
+            
+            if (!employee.dineEaseUsername || !employee.dineEasePassword) {
+                await reply('Welcome! To automate your DineEase orders, I need your DineEase login details.\n\nPlease enter your DineEase *Username*:');
+                await updateState(employee.id, { state: BotState.AWAITING_USERNAME });
+            } else {
+                await reply('🍱 Tomorrow\'s Food\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
+                await updateState(employee.id, { state: BotState.MENU_SENT });
+            }
+            return;
+        }
+
         switch (state.state) {
             case BotState.IDLE:
-                if (text === 'START' || text === 'HI' || text === 'HELLO') {
-                    if (!employee.dineEaseUsername || !employee.dineEasePassword) {
-                        await reply('Welcome! To automate your DineEase orders, I need your DineEase login details.\n\nPlease enter your DineEase *Username*:');
-                        await updateState(employee.id, { state: BotState.AWAITING_USERNAME });
-                    } else {
-                        await reply('🍱 Tomorrow\'s Food\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
-                        await updateState(employee.id, { state: BotState.MENU_SENT });
-                    }
-                } else {
-                    await reply('I am the DineEase Bot. Reply with "HI" or "START" to begin your food order.');
-                }
+                await reply('I am the DineEase Bot. Reply with "HI" or "START" to begin your food order.');
                 break;
 
             case BotState.AWAITING_USERNAME:
