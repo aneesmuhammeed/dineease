@@ -10,7 +10,15 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
     const from = msg.key?.remoteJid;
     if (!from) return;
     
-    const body = msg.message?.conversation || msg.message?.extendedTextMessage?.text || '';
+    const getBody = (message: any): string => {
+        if (!message) return '';
+        return message.conversation || 
+               message.extendedTextMessage?.text || 
+               message.ephemeralMessage?.message?.conversation ||
+               message.ephemeralMessage?.message?.extendedTextMessage?.text || '';
+    };
+    
+    const body = getBody(msg.message);
     
     console.log(`\n[DEBUG] Received message: "${body}" from: ${from}`);
     
