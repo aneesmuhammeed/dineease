@@ -3,12 +3,17 @@ import { chromium, Browser, BrowserContext, Page } from 'playwright';
 import prisma from '../db/prisma';
 
 // Placeholder URL and Selectors (Requires exact details from DineEase)
-const DINE_EASE_URL = process.env.DINE_EASE_URL || 'https://dineease.example.com';
+const DINE_EASE_URL = 'https://dineeas.com';
 const SELECTORS = {
     LOGIN_USER: 'input[name="username"]',
     LOGIN_PASS: 'input[name="password"]',
     LOGIN_BTN: 'button[type="submit"]',
-    MEAL_CATEGORY: (meal: string) => `div.item-block:has-text("${meal}")`,
+    MEAL_CATEGORY_URL: (meal: string) => {
+        if (meal === 'Breakfast') return `${DINE_EASE_URL}/order?category=1`;
+        if (meal === 'Lunch') return `${DINE_EASE_URL}/order?category=2`;
+        if (meal === 'Dinner') return `${DINE_EASE_URL}/order?category=7`;
+        return `${DINE_EASE_URL}/order?category=1`;
+    },
     FOOD_ITEM: 'li.item',
     FOOD_NAME: '.item-name',
     FOOD_DESC: 'p',
@@ -69,8 +74,11 @@ const loginToDineEase = async (page: Page, employee: Employee) => {
         }
         await page.fill(SELECTORS.LOGIN_USER, employee.dineEaseUsername);
         await page.fill(SELECTORS.LOGIN_PASS, employee.dineEasePassword);
-        await page.click(SELECTORS.LOGIN_BTN);
-        await page.waitForNavigation().catch(() => { });
+        
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: 'networkidle' }).catch(() => {}),
+            page.click(SELECTORS.LOGIN_BTN)
+        ]);
     }
     return page;
 };
@@ -93,8 +101,8 @@ export const scrapeAvailableFood = async (employee: Employee, selectedMeal: stri
     try {
         const page = await getOrCreateUserPage(employee);
 
-        await page.click(SELECTORS.MEAL_CATEGORY(selectedMeal));
-        await page.waitForSelector(SELECTORS.FOOD_ITEM, { timeout: 10000 }).catch(() => {});
+        await page.goto(SELECTORS.MEAL_CATEGORY_URL(selectedMeal), { waitUntil: 'networkidle' });
+        await page.waitForSelector(SELECTORS.FOOD_ITEM, { timeout: 15000 }).catch(() => {});
 
         // Extract food items
         const foodElements = await page.$$(SELECTORS.FOOD_ITEM);
@@ -127,8 +135,8 @@ export const addToPlateAndVerify = async (employee: Employee, state: Conversatio
     try {
         const page = await getOrCreateUserPage(employee);
 
-        await page.click(SELECTORS.MEAL_CATEGORY(state.selectedMeal!));
-        await page.waitForSelector(SELECTORS.FOOD_ITEM, { timeout: 10000 }).catch(() => {});
+        await page.goto(SELECTORS.MEAL_CATEGORY_URL(state.selectedMeal!), { waitUntil: 'networkidle' });
+        await page.waitForSelector(SELECTORS.FOOD_ITEM, { timeout: 15000 }).catch(() => {});
 
         // Find specific food
         const foodItems = await page.$$(SELECTORS.FOOD_ITEM);
