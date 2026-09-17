@@ -64,8 +64,8 @@ class DineEaseSession {
             body: params.toString()
         });
 
-        // 303 Redirect usually means success
-        if (res.status !== 303 && res.status !== 302 && res.status !== 200) {
+        // 2xx or 3xx Redirect usually means success
+        if (res.status >= 400) {
             throw new Error(`Login failed with status ${res.status}`);
         }
     }
@@ -139,10 +139,9 @@ export const addToPlateAndVerify = async (employee: Employee, state: Conversatio
 
         if (!targetAddLink) throw new Error('Selected food no longer available on the menu.');
 
-        // Add to plate
         const addRes = await session.request(targetAddLink);
-        if (addRes.status !== 303 && addRes.status !== 302 && addRes.status !== 200) {
-             throw new Error('Failed to add to plate.');
+        if (addRes.status >= 400) {
+             throw new Error(`Failed to add to plate (Status: ${addRes.status}).`);
         }
 
         // Verify Plate by loading dashboard
@@ -192,7 +191,7 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
         
         // Follow redirect if 302 to get to success page
         let finalUrl = orderRes.url;
-        if (orderRes.status === 302 || orderRes.status === 303) {
+        if (orderRes.status >= 300 && orderRes.status < 400) {
             const redirectUrl = orderRes.headers.get('location');
             if (redirectUrl) {
                  await session.request(redirectUrl);
