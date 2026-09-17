@@ -29,7 +29,10 @@ const userPages = new Map<number, { context: BrowserContext, page: Page }>();
 
 const getBrowser = async () => {
     if (!browser) {
-        browser = await chromium.launch({ headless: true });
+        browser = await chromium.launch({ 
+            headless: true,
+            args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+        });
     }
     return browser;
 };

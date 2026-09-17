@@ -17,9 +17,9 @@ export const whatsappClient = new Client({
         store: store,
         dataPath: './',
         backupSyncIntervalMs: 300000
-    }) : new RemoteAuth({ store: null as any }), // Will crash if DB not provided, expected for deployment
+    }) : new RemoteAuth({ store: null as any, backupSyncIntervalMs: 300000 }), // Will crash if DB not provided, expected for deployment
     puppeteer: {
-        args: ['--no-sandbox', '--disable-setuid-sandbox']
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
     }
 });
 

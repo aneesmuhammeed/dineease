@@ -9,7 +9,7 @@ export const pendingOptionsCache = new Map<number, any[]>();
 export const handleIncomingMessage = async (message: Message) => {
     console.log(`\n[DEBUG] Received message: "${message.body}" from: ${message.from}`);
     // Basic filtering: Ignore groups and broadcasts
-    if (message.from.endsWith('@g.us') || message.isGroupMsg || message.from === 'status@broadcast') {
+    if (message.from.endsWith('@g.us') || message.from === 'status@broadcast') {
         console.log(`[DEBUG] Ignored message from ${message.from} (Group/Broadcast)`);
         return;
     }
@@ -18,6 +18,7 @@ export const handleIncomingMessage = async (message: Message) => {
     const whatsappNumber = message.from.split('@')[0];
     const text = message.body.trim().toUpperCase();
 
+    let employeeId: number | null = null;
     try {
         const session = await getOrCreateState(whatsappNumber);
         if (!session) {
@@ -25,6 +26,7 @@ export const handleIncomingMessage = async (message: Message) => {
         }
 
         const { employee, state } = session;
+        employeeId = employee.id;
 
         if (text === 'RESET CREDENTIALS') {
             await closeUserPage(employee.id);
@@ -178,6 +180,8 @@ export const handleIncomingMessage = async (message: Message) => {
     } catch (error) {
         console.error('Error handling message:', error);
         await message.reply('⚠️ An unexpected error occurred. The process has been stopped.');
-        await resetState(employee.id);
+        if (employeeId) {
+            await resetState(employeeId);
+        }
     }
 };
