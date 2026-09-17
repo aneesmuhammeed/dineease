@@ -1,0 +1,21 @@
+services:
+  - type: worker
+    name: dineease-whatsapp-bot
+    env: node
+    region: frankfurt
+    plan: starter # Starter plan is required for Persistent Disks on Render
+    buildCommand: npm install && npx playwright install --with-deps chromium && npx prisma generate
+    startCommand: npx prisma migrate deploy && npx tsx src/index.ts
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_URL
+        value: file:/data/dev.db
+      - key: DATA_DIR
+        value: /data/.wwebjs_auth
+      - key: DINE_EASE_URL
+        value: https://dineeas.com/login
+      - key: PLAYWRIGHT_BROWSERS_PATH
+        value: /data/pw-browsers

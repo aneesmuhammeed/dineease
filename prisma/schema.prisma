@@ -1,0 +1,51 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Employee {
+  id                Int      @id @default(autoincrement())
+  name              String
+  whatsappNumber    String   @unique
+  dineEaseUsername  String?
+  dineEasePassword  String?
+  isActive          Boolean  @default(true)
+  
+  // Relations
+  bookings          Booking[]
+  conversationState ConversationState?
+}
+
+model ConversationState {
+  id                  Int      @id @default(autoincrement())
+  employeeId          Int      @unique
+  employee            Employee @relation(fields: [employeeId], references: [id])
+  
+  state               String   @default("IDLE")
+  selectedMeal        String?
+  selectedFood        String?
+  cartTotal           Float?
+  lastUpdatedAt       DateTime @default(now()) @updatedAt
+}
+
+model Booking {
+  id            Int      @id @default(autoincrement())
+  employeeId    Int
+  employee      Employee @relation(fields: [employeeId], references: [id])
+  
+  date          DateTime
+  meal          String
+  food          String
+  quantity      Int
+  total         Float
+  referenceId   String?
+  status        String   // SUCCESS, FAILED, CANCELLED
+  createdAt     DateTime @default(now())
+}

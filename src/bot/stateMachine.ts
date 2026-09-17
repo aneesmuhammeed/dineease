@@ -1,0 +1,64 @@
+import prisma from '../db/prisma';
+
+export enum BotState {
+    IDLE = 'IDLE',
+    AWAITING_USERNAME = 'AWAITING_USERNAME',
+    AWAITING_PASSWORD = 'AWAITING_PASSWORD',
+    MENU_SENT = 'MENU_SENT',
+    MEAL_SELECTED = 'MEAL_SELECTED',
+    FOOD_SELECTION_PENDING = 'FOOD_SELECTION_PENDING',
+    FIRST_CONFIRMATION_PENDING = 'FIRST_CONFIRMATION_PENDING',
+    SECOND_CONFIRMATION_PENDING = 'SECOND_CONFIRMATION_PENDING'
+}
+
+export const getOrCreateState = async (whatsappNumber: string) => {
+    let employee = await prisma.employee.findUnique({
+        where: { whatsappNumber }
+    });
+
+    if (!employee || !employee.isActive) {
+        // Auto-register for testing purposes
+        employee = await prisma.employee.create({
+            data: {
+                name: 'Test User',
+                whatsappNumber,
+                isActive: true
+            }
+        });
+        console.log(`Auto-registered new test user: ${whatsappNumber}`);
+    }
+
+    let state = await prisma.conversationState.findUnique({
+        where: { employeeId: employee.id }
+    });
+
+    if (!state) {
+        state = await prisma.conversationState.create({
+            data: {
+                employeeId: employee.id,
+                state: BotState.IDLE
+            }
+        });
+    }
+
+    return { employee, state };
+};
+
+export const updateState = async (employeeId: number, updateData: any) => {
+    return prisma.conversationState.update({
+        where: { employeeId },
+        data: updateData
+    });
+};
+
+export const resetState = async (employeeId: number) => {
+    return prisma.conversationState.update({
+        where: { employeeId },
+        data: {
+            state: BotState.IDLE,
+            selectedMeal: null,
+            selectedFood: null,
+            cartTotal: null
+        }
+    });
+};
