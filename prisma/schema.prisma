@@ -49,3 +49,12 @@ model Booking {
   status        String   // SUCCESS, FAILED, CANCELLED
   createdAt     DateTime @default(now())
 }
+
+model whatsapp_sessions {
+  session_id   String    @id @db.VarChar(255)
+  session_data Bytes
+  metadata     Json?     @default("{}")
+  created_at   DateTime? @default(now()) @db.Timestamptz
+  updated_at   DateTime? @default(now()) @db.Timestamptz
+  expires_at   DateTime? @db.Timestamptz
+}
