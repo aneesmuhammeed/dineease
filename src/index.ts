@@ -4,6 +4,8 @@ import { handleIncomingMessage } from './bot/handlers';
 import { startDailyScheduler } from './scheduler/daily';
 import { startTimeoutSweeper } from './bot/timeouts';
 
+import express from 'express';
+
 const main = async () => {
     // 1. Initialize WhatsApp Client
     initWhatsApp();
@@ -18,6 +20,12 @@ const main = async () => {
 
     // 4. Start the timeout sweeper
     startTimeoutSweeper();
+    
+    // 5. Dummy Express Server for Render Free Tier (Web Services require a port)
+    const app = express();
+    const port = process.env.PORT || 3000;
+    app.get('/', (req, res) => res.send('DineEase Bot is Running!'));
+    app.listen(port, () => console.log(`Dummy web server listening on port ${port}`));
 };
 
 main().catch(console.error);
