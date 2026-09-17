@@ -7,6 +7,8 @@ import { handleIncomingMessage } from './handlers';
 
 export let whatsappSocket: ReturnType<typeof makeWASocket>;
 
+export let currentQR = '';
+
 export const initWhatsApp = async () => {
     console.log('Initializing WhatsApp Client (Baileys)...');
 
@@ -26,8 +28,8 @@ export const initWhatsApp = async () => {
         const { connection, lastDisconnect, qr } = update;
         
         if (qr) {
-            console.log('QR Code generated. Please scan it with WhatsApp.');
-            qrcode.generate(qr, { small: true });
+            console.log('QR Code generated! Visit the /qr endpoint to scan it.');
+            currentQR = qr;
         }
 
         if (connection === 'close') {

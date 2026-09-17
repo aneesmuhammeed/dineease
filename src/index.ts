@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { initWhatsApp, whatsappSocket } from './bot/client';
+import { initWhatsApp, whatsappSocket, currentQR } from './bot/client';
 import { handleIncomingMessage } from './bot/handlers';
 import { startDailyScheduler } from './scheduler/daily';
 import { startTimeoutSweeper } from './bot/timeouts';
@@ -30,6 +30,25 @@ const main = async () => {
     const app = express();
     const port = process.env.PORT || 3000;
     app.get('/', (req, res) => res.send('DineEase Bot is Running!'));
+    
+    app.get('/qr', (req, res) => {
+        if (currentQR) {
+            res.send(`
+                <html>
+                    <body style="display:flex; justify-content:center; align-items:center; height:100vh; font-family:sans-serif; background-color:#f0f0f0;">
+                        <div style="text-align:center; background:white; padding:40px; border-radius:10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
+                            <h2>Scan with WhatsApp</h2>
+                            <img src="https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(currentQR)}" alt="QR Code" />
+                            <p style="color:#666; margin-top:20px;">If it doesn't work, refresh this page.</p>
+                        </div>
+                    </body>
+                </html>
+            `);
+        } else {
+            res.send('No QR code available right now. The bot might already be connected, or it is still loading.');
+        }
+    });
+
     app.listen(port, () => console.log(`Dummy web server listening on port ${port}`));
 };
 
