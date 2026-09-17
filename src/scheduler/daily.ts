@@ -1,6 +1,6 @@
 import cron from 'node-cron';
 import prisma from '../db/prisma';
-import { whatsappClient } from '../bot/client';
+import { whatsappSocket } from '../bot/client';
 import { BotState, updateState } from '../bot/stateMachine';
 
 export const startDailyScheduler = () => {
@@ -14,8 +14,8 @@ export const startDailyScheduler = () => {
 
         for (const employee of activeEmployees) {
             try {
-                const chatId = `${employee.whatsappNumber}@c.us`;
-                await whatsappClient.sendMessage(chatId, '🍱 Tomorrow\'s Food\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
+                const chatId = `${employee.whatsappNumber}@s.whatsapp.net`;
+                await whatsappSocket.sendMessage(chatId, { text: '🍱 Tomorrow\'s Food\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner' });
                 
                 // Update state to MENU_SENT, ensure there is a ConversationState record
                 await prisma.conversationState.upsert({

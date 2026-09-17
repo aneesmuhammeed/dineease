@@ -1,50 +1,54 @@
-import { Client, RemoteAuth } from 'whatsapp-web.js';
+import makeWASocket, { DisconnectReason } from '@whiskeysockets/baileys';
+import { Boom } from '@hapi/boom';
 import qrcode from 'qrcode-terminal';
-const { PostgresStore } = require('wwebjs-postgres');
-const { Pool } = require('pg');
+import pino from 'pino';
+import { usePrismaAuthState } from './prismaAuth';
+import { handleIncomingMessage } from './handlers';
 
-let store: any;
-if (process.env.DATABASE_URL) {
-    const pool = new Pool({
-        connectionString: process.env.DATABASE_URL,
-        ssl: { rejectUnauthorized: false }
+export let whatsappSocket: ReturnType<typeof makeWASocket>;
+
+export const initWhatsApp = async () => {
+    console.log('Initializing WhatsApp Client (Baileys)...');
+
+    const { state, saveCreds } = await usePrismaAuthState('baileys-session');
+
+    const sock = makeWASocket({
+        auth: state,
+        printQRInTerminal: false,
+        logger: pino({ level: 'silent' }) as any
     });
-    store = new PostgresStore({ pool: pool });
-}
 
-export const whatsappClient = new Client({
-    authStrategy: store ? new RemoteAuth({
-        store: store,
-        dataPath: './',
-        backupSyncIntervalMs: 300000
-    }) : new RemoteAuth({ store: null as any, backupSyncIntervalMs: 300000 }), // Will crash if DB not provided, expected for deployment
-    puppeteer: {
-        args: [
-            '--no-sandbox', 
-            '--disable-setuid-sandbox', 
-            '--disable-dev-shm-usage',
-            '--disable-accelerated-2d-canvas',
-            '--no-first-run',
-            '--no-zygote',
-            '--single-process',
-            '--disable-gpu',
-            '--disable-web-security',
-            '--js-flags="--max-old-space-size=100"'
-        ]
-    }
-});
+    whatsappSocket = sock;
 
-whatsappClient.on('qr', (qr) => {
-    // Generate and scan this code with your phone
-    qrcode.generate(qr, { small: true });
-    console.log('QR Code generated. Please scan it with WhatsApp.');
-});
+    sock.ev.on('creds.update', saveCreds);
 
-whatsappClient.on('ready', () => {
-    console.log('WhatsApp Client is ready!');
-});
+    sock.ev.on('connection.update', (update) => {
+        const { connection, lastDisconnect, qr } = update;
+        
+        if (qr) {
+            console.log('QR Code generated. Please scan it with WhatsApp.');
+            qrcode.generate(qr, { small: true });
+        }
 
-export const initWhatsApp = () => {
-    console.log('Initializing WhatsApp Client...');
-    whatsappClient.initialize();
+        if (connection === 'close') {
+            const shouldReconnect = (lastDisconnect?.error as Boom)?.output?.statusCode !== DisconnectReason.loggedOut;
+            console.log('Connection closed due to', lastDisconnect?.error, ', reconnecting:', shouldReconnect);
+            
+            if (shouldReconnect) {
+                initWhatsApp();
+            }
+        } else if (connection === 'open') {
+            console.log('WhatsApp Client is ready!');
+        }
+    });
+
+    sock.ev.on('messages.upsert', async (m) => {
+        if (m.type === 'notify') {
+            for (const msg of m.messages) {
+                if (!msg.key.fromMe && msg.message) {
+                    await handleIncomingMessage(msg);
+                }
+            }
+        }
+    });
 };

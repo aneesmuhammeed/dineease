@@ -1,6 +1,6 @@
 import cron from 'node-cron';
 import prisma from '../db/prisma';
-import { whatsappClient } from './client';
+import { whatsappSocket } from './client';
 import { BotState, resetState } from './stateMachine';
 
 // Expire confirmations after 10 minutes
@@ -25,8 +25,8 @@ export const startTimeoutSweeper = () => {
 
         for (const session of expiredSessions) {
             try {
-                const chatId = `${session.employee.whatsappNumber}@c.us`;
-                await whatsappClient.sendMessage(chatId, '⌛ Your booking confirmation expired.\n\nNo order was submitted.');
+                const chatId = `${session.employee.whatsappNumber}@s.whatsapp.net`;
+                await whatsappSocket.sendMessage(chatId, { text: '⌛ Your booking confirmation expired.\n\nNo order was submitted.' });
                 await resetState(session.employee.id);
                 console.log(`Reset expired session for ${session.employee.whatsappNumber}`);
             } catch (error) {
