@@ -191,19 +191,35 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
         
         // Follow redirect if 302 to get to success page
         let finalUrl = orderRes.url;
+        let finalRes = orderRes;
         if (orderRes.status >= 300 && orderRes.status < 400) {
             const redirectUrl = orderRes.headers.get('location');
             if (redirectUrl) {
-                 await session.request(redirectUrl);
+                 finalRes = await session.request(redirectUrl);
                  finalUrl = redirectUrl;
             }
         }
+
+        const successHtml = await finalRes.text();
+        const $success = cheerio.load(successHtml);
+        
+        const orderDetails: Record<string, string> = {};
+        $success('.ord-addr-info tbody tr').each((_, tr) => {
+            const tds = $success(tr).find('td');
+            if (tds.length >= 3) {
+                const key = $success(tds[0]).text().trim();
+                const value = $success(tds[2]).text().trim();
+                if (key && value) {
+                    orderDetails[key] = value;
+                }
+            }
+        });
 
         // The URL usually contains the order reference or we can parse it from HTML.
         // E.g. https://dineeas.com/success?ref=3724666351
         // We'll just extract the ID from the payInStoreLink for now, or use a regex
         const refMatch = payInStoreLink.match(/placeorder\/(\d+)/);
-        const orderRefId = refMatch ? refMatch[1] : `ORDER-${Date.now()}`;
+        const orderRefId = orderDetails['Reference ID'] || (refMatch ? refMatch[1] : `ORDER-${Date.now()}`);
 
         await prisma.booking.create({
             data: {
@@ -223,7 +239,8 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
         return {
             success: true,
             total: state.cartTotal || 0,
-            referenceId: orderRefId
+            referenceId: orderRefId,
+            orderDetails
         };
 
     } catch (error: any) {

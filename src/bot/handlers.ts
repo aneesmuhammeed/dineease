@@ -168,7 +168,17 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     const result = await processFinalOrder(employee, state);
                     
                     if (result.success) {
-                        await reply(`✅ Order Confirmed!\n\nReference ID: ${result.referenceId}\nYour meal has been booked for tomorrow.`);
+                        let confirmationMsg = `✅ Order Confirmed!\n\n`;
+                        if (result.orderDetails && Object.keys(result.orderDetails).length > 0) {
+                            for (const [key, val] of Object.entries(result.orderDetails)) {
+                                confirmationMsg += `*${key}*: ${val}\n`;
+                            }
+                        } else {
+                            confirmationMsg += `*Reference ID*: ${result.referenceId}\n`;
+                        }
+                        confirmationMsg += `\nYour meal has been booked for tomorrow.`;
+                        
+                        await reply(confirmationMsg.trim());
                     } else {
                         await reply(`❌ Order Failed.\nReason: ${result.error}\n\nPlease try again later.`);
                     }
