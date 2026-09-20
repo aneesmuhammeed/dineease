@@ -89,6 +89,31 @@ export const closeUserPage = async (employeeId: number) => {
     userSessions.delete(employeeId);
 };
 
+export const getBookingInfo = async (employee: Employee) => {
+    try {
+        const session = await getOrCreateSession(employee);
+        const dashRes = await session.request(DINE_EASE_URL);
+        const dashHtml = await dashRes.text();
+        const $ = cheerio.load(dashHtml);
+
+        const dateH3 = $('h3').filter((i, el) => $(el).text().includes('Order pick up date:')).first().text().trim();
+        const pickUpDate = dateH3.replace('Order pick up date:', '').trim();
+
+        const cutoffH3 = $('h3').filter((i, el) => $(el).text().includes('Order your food before')).first().text().trim();
+        const cutoffTime = cutoffH3.replace(/\s+/g, ' ').replace('Order your food before', '').trim();
+
+        const hours = $('#hour').text().trim();
+        const mins = $('#min').text().trim();
+        const secs = $('#sec').text().trim();
+        const timeLeft = (hours || mins || secs) ? `${hours}h ${mins}m ${secs}s` : null;
+
+        return { pickUpDate, cutoffTime, timeLeft };
+    } catch (error) {
+        console.error(`Get Booking Info Error for ${employee.name}:`, error);
+        return null;
+    }
+};
+
 export const scrapeAvailableFood = async (employee: Employee, selectedMeal: string) => {
     try {
         const session = await getOrCreateSession(employee);
