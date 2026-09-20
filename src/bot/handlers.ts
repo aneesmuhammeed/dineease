@@ -1,3 +1,4 @@
+import { getDecryptedPollVote, getSelectedOptionName } from './pollHelper';
 import { proto } from '@whiskeysockets/baileys';
 import { getOrCreateState, updateState, resetState, BotState } from './stateMachine';
 import { scrapeAvailableFood, addToPlateAndVerify, processFinalOrder, closeUserPage } from '../automation/dineEase';  
@@ -25,31 +26,62 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
     console.log(`\n[DEBUG] Received message: "${body}" from: ${from}`);
     
     // Ignore groups, broadcasts, and empty messages
-    if (from.endsWith('@g.us') || from === 'status@broadcast' || !body) {
-        console.log(`[DEBUG] Ignored message from ${from}`);
-        return;
-    }
+    if (from.endsWith('@g.us') || from === 'status@broadcast') return;
+    if (!body && !msg.message?.pollUpdateMessage) return;
 
     const whatsappNumber = from.split('@')[0];
-    const text = body.trim().toUpperCase();
+    let text = body.trim().toUpperCase();
 
     const reply = async (text: string) => {
         await whatsappSocket.sendMessage(from, { text });
     };
 
+    
     let employeeId: number | null = null;
     try {
         const session = await getOrCreateState(whatsappNumber);
         if (!session) return;
-
         const { employee, state } = session;
+        
+        if (msg.message?.pollUpdateMessage) {
+            const originalMsg = pollKeyCache.get(employee.id);
+            if (originalMsg) {
+                const botJid = whatsappSocket.user?.id || '';
+                const vote = getDecryptedPollVote(msg, originalMsg, botJid);
+                
+                let selectedOption = null;
+                if (vote) {
+                    if (state.state === BotState.TIMESET_MEAL_SELECTION) {
+                        selectedOption = getSelectedOptionName(vote, ['Lunch', 'Dinner']);
+                    } else if (state.state === BotState.TIMESET_LUNCH_POLL) {
+                        selectedOption = getSelectedOptionName(vote, ['05:30 PM', '08:00 PM', '09:30 PM', 'Custom time']);
+                    } else if (state.state === BotState.TIMESET_DINNER_POLL) {
+                        selectedOption = getSelectedOptionName(vote, ['10:00 AM', '12:30 PM', '03:30 PM', 'Custom time']);
+                    }
+                }
+                
+                if (selectedOption) {
+                    if (selectedOption === 'Lunch') text = 'LUNCH';
+                    if (selectedOption === 'Dinner') text = 'DINNER';
+                    if (selectedOption === '05:30 PM' || selectedOption === '10:00 AM') text = 'A';
+                    if (selectedOption === '08:00 PM' || selectedOption === '12:30 PM') text = 'B';
+                    if (selectedOption === '09:30 PM' || selectedOption === '03:30 PM') text = 'C';
+                    if (selectedOption === 'Custom time') text = 'D';
+                } else {
+                    return; // Ignore empty/invalid votes
+                }
+            } else {
+                return;
+            }
+        }
+
         employeeId = employee.id;
 
         
         if (text === 'TIMESET') {
             await closeUserPage(employee.id);
             await resetState(employee.id);
-            const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Which meal reminder would you like to set?\n\nA. Lunch\nB. Dinner' });
+            const sentMsg = await whatsappSocket.sendMessage(from, { poll: { name: 'Which meal reminder would you like to set?', values: ['Lunch', 'Dinner'], selectableCount: 1 } });
             pollKeyCache.set(employee.id, sentMsg?.key);
             await updateState(employee.id, { state: BotState.TIMESET_MEAL_SELECTION });
             return;
