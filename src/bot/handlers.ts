@@ -43,10 +43,10 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
         employeeId = employee.id;
 
         
-        if (text === 'TIMESET') {
+        if (text === 'SETTIME') {
             await closeUserPage(employee.id);
             await resetState(employee.id);
-            const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Which meal reminder would you like to set?\n\nA. Lunch\nB. Dinner' });
+            await whatsappSocket.sendMessage(from, { text: 'Which meal reminder would you like to set?\n\nA. Lunch\nB. Dinner' });
             pollKeyCache.set(employee.id, sentMsg?.key);
             await updateState(employee.id, { state: BotState.TIMESET_MEAL_SELECTION });
             return;
@@ -83,15 +83,15 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 if (prevMealKey) await whatsappSocket.sendMessage(from, { delete: prevMealKey });
 
                 if (text === 'A' || text === 'LUNCH') {
-                    const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Select Lunch Reminder Time:\n\nA. 05:30 PM\nB. 08:00 PM\nC. 09:30 PM\nD. Custom time' });
+                    await whatsappSocket.sendMessage(from, { text: 'Select Lunch Reminder Time:\n\nA. 05:30 PM\nB. 08:00 PM\nC. 09:30 PM\nD. Custom time' });
                     pollKeyCache.set(employee.id, sentMsg?.key);
                     await updateState(employee.id, { state: BotState.TIMESET_LUNCH_POLL });
                 } else if (text === 'B' || text === 'DINNER') {
-                    const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Select Dinner Reminder Time:\n\nA. 10:00 AM\nB. 12:30 PM\nC. 03:30 PM\nD. Custom time' });
+                    await whatsappSocket.sendMessage(from, { text: 'Select Dinner Reminder Time:\n\nA. 10:00 AM\nB. 12:30 PM\nC. 03:30 PM\nD. Custom time' });
                     pollKeyCache.set(employee.id, sentMsg?.key);
                     await updateState(employee.id, { state: BotState.TIMESET_DINNER_POLL });
                 } else {
-                    const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Please select A for Lunch or B for Dinner.' });
+                    await whatsappSocket.sendMessage(from, { text: 'Please select A for Lunch or B for Dinner.' });
                     pollKeyCache.set(employee.id, sentMsg?.key);
                 }
                 break;
@@ -116,7 +116,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     await reply('Please enter your custom time in HH:MM AM/PM format (e.g., 06:45 PM). Must be before 10:00 PM.');
                     await updateState(employee.id, { state: BotState.TIMESET_CUSTOM_LUNCH_TIME });
                 } else {
-                    const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Invalid option. Please reply with A, B, C, or D.' });
+                    await whatsappSocket.sendMessage(from, { text: 'Invalid option. Please reply with A, B, C, or D.' });
                     pollKeyCache.set(employee.id, sentMsg?.key);
                 }
                 break;
@@ -141,7 +141,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     await reply('Please enter your custom time in HH:MM AM/PM format (e.g., 02:15 PM). Must be before 05:00 PM.');
                     await updateState(employee.id, { state: BotState.TIMESET_CUSTOM_DINNER_TIME });
                 } else {
-                    const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Invalid option. Please reply with A, B, C, or D.' });
+                    await whatsappSocket.sendMessage(from, { text: 'Invalid option. Please reply with A, B, C, or D.' });
                     pollKeyCache.set(employee.id, sentMsg?.key);
                 }
                 break;
