@@ -18,6 +18,11 @@ model Employee {
   dineEasePassword  String?
   isActive          Boolean  @default(true)
   
+  lunchReminderTime      String?
+  dinnerReminderTime     String?
+  lastLunchReminderDate  String?
+  lastDinnerReminderDate String?
+  
   // Relations
   bookings          Booking[]
   conversationState ConversationState?

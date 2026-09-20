@@ -1,0 +1,151 @@
+const fs = require('fs');
+
+const filePath = 'c:/Users/anees/WhtsappBot/src/bot/handlers.ts';
+let content = fs.readFileSync(filePath, 'utf8');
+
+// 1. Add pollKeyCache
+if (!content.includes('export const pollKeyCache = new Map<number, any>();')) {
+    content = content.replace(
+        'export const bookingInfoCache = new Map<number, any>();', 
+        'export const bookingInfoCache = new Map<number, any>();\nexport const pollKeyCache = new Map<number, any>();'
+    );
+}
+
+// 2. Add TIMESET command handler
+const timesetCommand = `
+        if (text === 'TIMESET') {
+            await closeUserPage(employee.id);
+            await resetState(employee.id);
+            const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Which meal reminder would you like to set?\\n\\nA. Lunch\\nB. Dinner' });
+            pollKeyCache.set(employee.id, sentMsg?.key);
+            await updateState(employee.id, { state: BotState.TIMESET_MEAL_SELECTION });
+            return;
+        }
+`;
+if (!content.includes("text === 'TIMESET'")) {
+    content = content.replace(
+        "if (text === 'RESET CREDENTIALS') {",
+        timesetCommand + "\n        if (text === 'RESET CREDENTIALS') {"
+    );
+}
+
+// 3. Add TIMESET states logic
+const timesetStatesLogic = `
+            case BotState.TIMESET_MEAL_SELECTION:
+                const prevMealKey = pollKeyCache.get(employee.id);
+                if (prevMealKey) await whatsappSocket.sendMessage(from, { delete: prevMealKey });
+
+                if (text === 'A' || text === 'LUNCH') {
+                    const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Select Lunch Reminder Time:\\n\\nA. 05:30 PM\\nB. 08:00 PM\\nC. 09:30 PM\\nD. Custom time' });
+                    pollKeyCache.set(employee.id, sentMsg?.key);
+                    await updateState(employee.id, { state: BotState.TIMESET_LUNCH_POLL });
+                } else if (text === 'B' || text === 'DINNER') {
+                    const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Select Dinner Reminder Time:\\n\\nA. 10:00 AM\\nB. 12:30 PM\\nC. 03:30 PM\\nD. Custom time' });
+                    pollKeyCache.set(employee.id, sentMsg?.key);
+                    await updateState(employee.id, { state: BotState.TIMESET_DINNER_POLL });
+                } else {
+                    const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Please select A for Lunch or B for Dinner.' });
+                    pollKeyCache.set(employee.id, sentMsg?.key);
+                }
+                break;
+
+            case BotState.TIMESET_LUNCH_POLL:
+                const prevLunchKey = pollKeyCache.get(employee.id);
+                if (prevLunchKey) await whatsappSocket.sendMessage(from, { delete: prevLunchKey });
+                
+                if (text === 'A') {
+                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: '17:30' }});
+                    await reply('✅ Lunch reminder set for 05:30 PM.');
+                    await resetState(employee.id);
+                } else if (text === 'B') {
+                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: '20:00' }});
+                    await reply('✅ Lunch reminder set for 08:00 PM.');
+                    await resetState(employee.id);
+                } else if (text === 'C') {
+                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: '21:30' }});
+                    await reply('✅ Lunch reminder set for 09:30 PM.');
+                    await resetState(employee.id);
+                } else if (text === 'D') {
+                    await reply('Please enter your custom time in HH:MM AM/PM format (e.g., 06:45 PM). Must be before 10:00 PM.');
+                    await updateState(employee.id, { state: BotState.TIMESET_CUSTOM_LUNCH_TIME });
+                } else {
+                    const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Invalid option. Please reply with A, B, C, or D.' });
+                    pollKeyCache.set(employee.id, sentMsg?.key);
+                }
+                break;
+
+            case BotState.TIMESET_DINNER_POLL:
+                const prevDinnerKey = pollKeyCache.get(employee.id);
+                if (prevDinnerKey) await whatsappSocket.sendMessage(from, { delete: prevDinnerKey });
+                
+                if (text === 'A') {
+                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: '10:00' }});
+                    await reply('✅ Dinner reminder set for 10:00 AM.');
+                    await resetState(employee.id);
+                } else if (text === 'B') {
+                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: '12:30' }});
+                    await reply('✅ Dinner reminder set for 12:30 PM.');
+                    await resetState(employee.id);
+                } else if (text === 'C') {
+                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: '15:30' }});
+                    await reply('✅ Dinner reminder set for 03:30 PM.');
+                    await resetState(employee.id);
+                } else if (text === 'D') {
+                    await reply('Please enter your custom time in HH:MM AM/PM format (e.g., 02:15 PM). Must be before 05:00 PM.');
+                    await updateState(employee.id, { state: BotState.TIMESET_CUSTOM_DINNER_TIME });
+                } else {
+                    const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Invalid option. Please reply with A, B, C, or D.' });
+                    pollKeyCache.set(employee.id, sentMsg?.key);
+                }
+                break;
+                
+            case BotState.TIMESET_CUSTOM_LUNCH_TIME:
+            case BotState.TIMESET_CUSTOM_DINNER_TIME:
+                const timeMatch = text.match(/^(\\d{1,2}):(\\d{2})\\s*(AM|PM)$/i);
+                if (!timeMatch) {
+                    await reply('Invalid format. Please use HH:MM AM/PM format (e.g., 06:45 PM).');
+                    break;
+                }
+                let h = parseInt(timeMatch[1]);
+                const m = parseInt(timeMatch[2]);
+                const period = timeMatch[3].toUpperCase();
+                
+                if (h > 12 || h < 1 || m > 59 || m < 0) {
+                    await reply('Invalid time. Please use valid HH:MM AM/PM format.');
+                    break;
+                }
+                
+                let h24 = h;
+                if (period === 'PM' && h !== 12) h24 += 12;
+                if (period === 'AM' && h === 12) h24 = 0;
+                
+                const timeStr = \`\${h24.toString().padStart(2, '0')}:\${m.toString().padStart(2, '0')}\`;
+                
+                if (state.state === BotState.TIMESET_CUSTOM_LUNCH_TIME) {
+                    if (h24 >= 22) {
+                        await reply('Time must be before 10:00 PM. Please try again.');
+                        break;
+                    }
+                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: timeStr }});
+                    await reply(\`✅ Custom lunch reminder set for \${timeMatch[0].toUpperCase()}.\`);
+                } else {
+                    if (h24 >= 17) {
+                        await reply('Time must be before 05:00 PM. Please try again.');
+                        break;
+                    }
+                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: timeStr }});
+                    await reply(\`✅ Custom dinner reminder set for \${timeMatch[0].toUpperCase()}.\`);
+                }
+                await resetState(employee.id);
+                break;
+`;
+
+if (!content.includes('BotState.TIMESET_MEAL_SELECTION')) {
+    content = content.replace(
+        'case BotState.IDLE:',
+        timesetStatesLogic + '\n            case BotState.IDLE:'
+    );
+}
+
+fs.writeFileSync(filePath, content);
+console.log('Done modifying handlers.ts');

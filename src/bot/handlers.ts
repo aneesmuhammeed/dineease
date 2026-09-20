@@ -6,6 +6,7 @@ import { whatsappSocket } from './client';
 
 export const pendingOptionsCache = new Map<number, any[]>();
 export const bookingInfoCache = new Map<number, any>();
+export const pollKeyCache = new Map<number, any>();
 
 export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
     const from = msg.key?.remoteJid;
@@ -43,6 +44,16 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
 
         const { employee, state } = session;
         employeeId = employee.id;
+
+        
+        if (text === 'TIMESET') {
+            await closeUserPage(employee.id);
+            await resetState(employee.id);
+            const sentMsg = await whatsappSocket.sendMessage(from, { text: 'Which meal reminder would you like to set?\n\nA. Lunch\nB. Dinner' });
+            pollKeyCache.set(employee.id, sentMsg?.key);
+            await updateState(employee.id, { state: BotState.TIMESET_MEAL_SELECTION });
+            return;
+        }
 
         if (text === 'RESET CREDENTIALS') {
             await closeUserPage(employee.id);

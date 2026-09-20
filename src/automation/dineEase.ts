@@ -28,7 +28,7 @@ class DineEaseSession {
         }
     }
 
-    private getCookieString() {
+    public getCookieString() {
         return Array.from(this.jar.entries()).map(([k, v]) => `${k}=${v}`).join('; ');
     }
 
@@ -308,5 +308,36 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
             success: false,
             error: error.message
         };
+    }
+};
+export const hasOrderedMealOnWebsite = async (employee: Employee, meal: string): Promise<boolean> => {
+    try {
+        const session = await getOrCreateSession(employee);
+        
+        // Try the My Orders page first to see if we can parse it in the future
+        const response = await fetch('https://dineeas.com/my-orders', {
+            headers: { 'Cookie': session.getCookieString() }
+        });
+        // We could parse response.text() here if we knew the structure.
+        
+        // Fallback: Check if the "Add to Plate" buttons are available on the menu page
+        const categoryUrl = getCategoryUrl(meal);
+        const menuResponse = await fetch(`${DINE_EASE_URL}${categoryUrl}`, {
+            headers: { 'Cookie': session.getCookieString() }
+        });
+        const menuHtml = await menuResponse.text();
+        const $menu = cheerio.load(menuHtml);
+        
+        const addButtons = $menu('.add-btn');
+        
+        // If there are no add buttons, they likely already ordered, or the meal is closed.
+        if (addButtons.length === 0) {
+            return true; 
+        }
+        
+        return false;
+    } catch (error) {
+        console.error(`Error checking if ${employee.name} ordered ${meal}:`, error);
+        return false; // Fail open (send reminder if we can't check)
     }
 };
