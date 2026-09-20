@@ -117,17 +117,25 @@ export const scrapeAvailableFood = async (employee: Employee, selectedMeal: stri
                 if (period === 'AM' && h === 12) h = 0;
                 
                 const now = new Date();
-                const cutoffDate = new Date(now);
+                let cutoffDate = new Date(now);
                 cutoffDate.setHours(h, m, 0, 0);
                 
-                const diff = cutoffDate.getTime() - now.getTime();
+                let diff = cutoffDate.getTime() - now.getTime();
+                
+                // If it's already past the cutoff time today, the website has likely 
+                // moved the booking to the next available day, so the cutoff is tomorrow.
+                if (diff < 0) {
+                     cutoffDate.setDate(cutoffDate.getDate() + 1);
+                     diff = cutoffDate.getTime() - now.getTime();
+                }
+
                 if (diff > 0) {
-                    const hoursLeft = Math.floor(diff / (1000 * 60 * 60));
-                    const minsLeft = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-                    const secsLeft = Math.floor((diff % (1000 * 60)) / 1000);
-                    timeLeft = `${hoursLeft}h ${minsLeft}m ${secsLeft}s`;
+                    const hoursLeft = Math.floor(diff / (1000 * 60 * 60)).toString().padStart(2, '0');
+                    const minsLeft = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60)).toString().padStart(2, '0');
+                    const secsLeft = Math.floor((diff % (1000 * 60)) / 1000).toString().padStart(2, '0');
+                    timeLeft = `${hoursLeft}:${minsLeft}:${secsLeft}`;
                 } else {
-                    timeLeft = 'Expired';
+                    timeLeft = '00:00:00';
                 }
             }
         }
