@@ -47,7 +47,6 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
             await closeUserPage(employee.id);
             await resetState(employee.id);
             await whatsappSocket.sendMessage(from, { text: 'Which meal reminder would you like to set?\n\nA. Lunch\nB. Dinner' });
-            pollKeyCache.set(employee.id, sentMsg?.key);
             await updateState(employee.id, { state: BotState.TIMESET_MEAL_SELECTION });
             return;
         }
@@ -84,15 +83,12 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
 
                 if (text === 'A' || text === 'LUNCH') {
                     await whatsappSocket.sendMessage(from, { text: 'Select Lunch Reminder Time:\n\nA. 05:30 PM\nB. 08:00 PM\nC. 09:30 PM\nD. Custom time' });
-                    pollKeyCache.set(employee.id, sentMsg?.key);
                     await updateState(employee.id, { state: BotState.TIMESET_LUNCH_POLL });
                 } else if (text === 'B' || text === 'DINNER') {
                     await whatsappSocket.sendMessage(from, { text: 'Select Dinner Reminder Time:\n\nA. 10:00 AM\nB. 12:30 PM\nC. 03:30 PM\nD. Custom time' });
-                    pollKeyCache.set(employee.id, sentMsg?.key);
                     await updateState(employee.id, { state: BotState.TIMESET_DINNER_POLL });
                 } else {
                     await whatsappSocket.sendMessage(from, { text: 'Please select A for Lunch or B for Dinner.' });
-                    pollKeyCache.set(employee.id, sentMsg?.key);
                 }
                 break;
 
@@ -117,7 +113,6 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     await updateState(employee.id, { state: BotState.TIMESET_CUSTOM_LUNCH_TIME });
                 } else {
                     await whatsappSocket.sendMessage(from, { text: 'Invalid option. Please reply with A, B, C, or D.' });
-                    pollKeyCache.set(employee.id, sentMsg?.key);
                 }
                 break;
 
@@ -142,7 +137,6 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     await updateState(employee.id, { state: BotState.TIMESET_CUSTOM_DINNER_TIME });
                 } else {
                     await whatsappSocket.sendMessage(from, { text: 'Invalid option. Please reply with A, B, C, or D.' });
-                    pollKeyCache.set(employee.id, sentMsg?.key);
                 }
                 break;
                 
