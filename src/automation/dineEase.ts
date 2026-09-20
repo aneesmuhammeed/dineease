@@ -105,10 +105,32 @@ export const scrapeAvailableFood = async (employee: Employee, selectedMeal: stri
         const cutoffH3 = $('h3').filter((i, el) => $(el).text().includes('Order your food before')).first().text().trim();
         const cutoffTime = cutoffH3.replace(/\s+/g, ' ').replace('Order your food before', '').trim();
 
-        const hours = $('#hour').text().trim();
-        const mins = $('#min').text().trim();
-        const secs = $('#sec').text().trim();
-        const timeLeft = (hours || mins || secs) ? `${hours}h ${mins}m ${secs}s` : null;
+        let timeLeft = null;
+        if (cutoffTime) {
+            const match = cutoffTime.match(/(\d+)(?::(\d+))?\s*(AM|PM)/i);
+            if (match) {
+                let h = parseInt(match[1], 10);
+                const m = parseInt(match[2], 10) || 0;
+                const period = match[3].toUpperCase();
+                
+                if (period === 'PM' && h !== 12) h += 12;
+                if (period === 'AM' && h === 12) h = 0;
+                
+                const now = new Date();
+                const cutoffDate = new Date(now);
+                cutoffDate.setHours(h, m, 0, 0);
+                
+                const diff = cutoffDate.getTime() - now.getTime();
+                if (diff > 0) {
+                    const hoursLeft = Math.floor(diff / (1000 * 60 * 60));
+                    const minsLeft = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+                    const secsLeft = Math.floor((diff % (1000 * 60)) / 1000);
+                    timeLeft = `${hoursLeft}h ${minsLeft}m ${secsLeft}s`;
+                } else {
+                    timeLeft = 'Expired';
+                }
+            }
+        }
 
         const foodOptions: any[] = [];
         $('li.item').each((i, el) => {

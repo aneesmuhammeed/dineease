@@ -63,7 +63,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 await reply('Welcome! To automate your DineEase orders, I need your DineEase login details.\n\nPlease enter your DineEase *Username*:');
                 await updateState(employee.id, { state: BotState.AWAITING_USERNAME });
             } else {
-                await reply('🍱 Tomorrow\'s Food\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
+                await reply('Please choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
                 await updateState(employee.id, { state: BotState.MENU_SENT });
             }
             return;
@@ -88,7 +88,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     where: { id: employee.id },
                     data: { dineEasePassword: body.trim() }
                 });
-                await reply('Credentials saved successfully! (Note: Delete your password message for security if you wish).\n\n🍱 Tomorrow\'s Food\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
+                await reply('Credentials saved successfully! (Note: Delete your password message for security if you wish).\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
                 
                 await updateState(employee.id, { state: BotState.MENU_SENT });
                 break;
