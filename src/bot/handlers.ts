@@ -1,10 +1,11 @@
 import { proto } from '@whiskeysockets/baileys';
 import { getOrCreateState, updateState, resetState, BotState } from './stateMachine';
-import { scrapeAvailableFood, addToPlateAndVerify, processFinalOrder, closeUserPage, getBookingInfo } from '../automation/dineEase';  
+import { scrapeAvailableFood, addToPlateAndVerify, processFinalOrder, closeUserPage } from '../automation/dineEase';  
 import prisma from '../db/prisma';
 import { whatsappSocket } from './client';
 
 export const pendingOptionsCache = new Map<number, any[]>();
+export const bookingInfoCache = new Map<number, any>();
 
 export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
     const from = msg.key?.remoteJid;
@@ -62,16 +63,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 await reply('Welcome! To automate your DineEase orders, I need your DineEase login details.\n\nPlease enter your DineEase *Username*:');
                 await updateState(employee.id, { state: BotState.AWAITING_USERNAME });
             } else {
-                await reply('Fetching booking info...');
-                const info = await getBookingInfo(employee);
-                let dateStr = "Tomorrow's Food";
-                if (info?.pickUpDate) {
-                    dateStr = `Order pick up date: ${info.pickUpDate}`;
-                    if (info.cutoffTime) dateStr += `\n(Order before ${info.cutoffTime})`;
-                    if (info.timeLeft) dateStr += `\n⏳ Time left: ${info.timeLeft}`;
-                }
-                
-                await reply(`🍱 ${dateStr}\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner`);
+                await reply('🍱 Tomorrow\'s Food\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
                 await updateState(employee.id, { state: BotState.MENU_SENT });
             }
             return;
@@ -96,21 +88,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     where: { id: employee.id },
                     data: { dineEasePassword: body.trim() }
                 });
-                
-                const updatedEmployee = await prisma.employee.findUnique({ where: { id: employee.id } });
-                if (updatedEmployee) {
-                    await reply('Credentials saved successfully! (Note: Delete your password message for security if you wish).\n\nFetching booking info...');
-                    const info = await getBookingInfo(updatedEmployee);
-                    let dateStr = "Tomorrow's Food";
-                    if (info?.pickUpDate) {
-                        dateStr = `Order pick up date: ${info.pickUpDate}`;
-                        if (info.cutoffTime) dateStr += `\n(Order before ${info.cutoffTime})`;
-                        if (info.timeLeft) dateStr += `\n⏳ Time left: ${info.timeLeft}`;
-                    }
-                    await reply(`🍱 ${dateStr}\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner`);
-                } else {
-                    await reply('Credentials saved successfully! (Note: Delete your password message for security if you wish).\n\n🍱 Tomorrow\'s Food\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
-                }
+                await reply('Credentials saved successfully! (Note: Delete your password message for security if you wish).\n\n🍱 Tomorrow\'s Food\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
                 
                 await updateState(employee.id, { state: BotState.MENU_SENT });
                 break;
@@ -124,7 +102,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     
                     await updateState(employee.id, { state: BotState.MEAL_SELECTED, selectedMeal });
                     
-                    const foodOptions = await scrapeAvailableFood(employee, selectedMeal);
+                    const { foodOptions, bookingInfo } = await scrapeAvailableFood(employee, selectedMeal);
                     
                     if (!foodOptions || foodOptions.length === 0) {
                         await reply(`Sorry, no food options found for ${selectedMeal}.`);
@@ -133,8 +111,16 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     }
 
                     pendingOptionsCache.set(employee.id, foodOptions);
+                    if (bookingInfo) bookingInfoCache.set(employee.id, bookingInfo);
 
-                    let optionsText = `🍛 ${selectedMeal} Options\n\n`;
+                    let headerText = `🍛 ${selectedMeal} Options`;
+                    if (bookingInfo?.pickUpDate) {
+                        headerText = `🍛 ${selectedMeal} for ${bookingInfo.pickUpDate}`;
+                        if (bookingInfo.cutoffTime) headerText += `\n(Order before ${bookingInfo.cutoffTime})`;
+                        if (bookingInfo.timeLeft) headerText += `\n⏳ Time left: ${bookingInfo.timeLeft}`;
+                    }
+
+                    let optionsText = `${headerText}\n\n`;
                     foodOptions.forEach((food: any, idx: number) => {
                         const letter = String.fromCharCode(65 + idx);
                         optionsText += `${letter}. *${food.name}* - ${food.price}\n   _${food.desc}_\n\n`;
@@ -178,7 +164,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
 
                     await updateState(employee.id, { state: BotState.FIRST_CONFIRMATION_PENDING });
                     
-                    const info = await getBookingInfo(employee);
+                    const info = bookingInfoCache.get(employee.id);
                     const dateDisplay = info?.pickUpDate ? info.pickUpDate : "Tomorrow";
 
                     const reviewMsg = `⚠️ REVIEW YOUR ORDER\n\nDate: ${dateDisplay}\nMeal: ${state.selectedMeal}\nFood: ${selectedFood.name}\nQuantity: 1\nTotal: ${selectedFood.price}\n\nAre you sure you want to proceed?\n\nReply:\nP - PROCEED\nor\nC - CANCEL`;
@@ -203,7 +189,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                         } else {
                             confirmationMsg += `*Reference ID*: ${result.referenceId}\n`;
                         }
-                        const info = await getBookingInfo(employee);
+                        const info = bookingInfoCache.get(employee.id);
                         const dateDisplay = info?.pickUpDate ? `on ${info.pickUpDate}` : "for tomorrow";
                         confirmationMsg += `\nYour meal has been booked ${dateDisplay}.`;
                         
