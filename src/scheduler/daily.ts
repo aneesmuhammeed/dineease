@@ -23,9 +23,12 @@ export const startDailyScheduler = () => {
 
                 // Check Lunch Reminder
                 if (employee.lunchReminderTime === currentTime && employee.lastLunchReminderDate !== currentDate) {
-                    const hasOrdered = await hasOrderedMealOnWebsite(employee, 'Lunch');
+                    // --- TEST MODE: Bypassing the order check logic ---
+                    // const hasOrdered = await hasOrderedMealOnWebsite(employee, 'Lunch');
+                    const hasOrdered = false; 
+
                     if (!hasOrdered) {
-                        await whatsappSocket.sendMessage(chatId, { text: "It's time to order your Lunch!\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner" });
+                        await whatsappSocket.sendMessage(chatId, { text: "⏰ *TEST CRON JOB*\n\nIt's time to order your Lunch!\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner" });
                         await prisma.conversationState.upsert({
                             where: { employeeId: employee.id },
                             update: { state: BotState.MENU_SENT, selectedMeal: null, selectedFood: null },
