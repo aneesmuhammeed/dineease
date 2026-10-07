@@ -74,8 +74,13 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
         if (text === 'TRIGGER LUNCH') {
             const chatId = `${employee.whatsappNumber}@s.whatsapp.net`;
             try {
-                await whatsappSocket.sendMessage(chatId, { text: "⏰ *TEST CRON JOB*\n\nIt's time to order your Lunch!\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner" });
-                await reply(`✅ Successfully dispatched message to ${chatId}`);
+                // Send a test message using 'from'
+                await whatsappSocket.sendMessage(from, { text: "1. Message sent using 'from'" });
+                
+                // Send a test message using 'chatId'
+                await whatsappSocket.sendMessage(chatId, { text: "2. Message sent using 'chatId'" });
+                
+                await reply(`✅ Debug Info:\nfrom: ${from}\nchatId: ${chatId}\nEqual? ${from === chatId}`);
             } catch (err: any) {
                 await reply(`❌ Error dispatching message: ${err.message}`);
             }
