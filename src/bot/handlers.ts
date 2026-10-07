@@ -62,6 +62,16 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
             return;
         }
 
+        if (text === 'HELP') {
+            const helpText = `🤖 *DineEase Bot Commands*\n\n` +
+                             `*HI* / *START* - Start a new food order manually\n` +
+                             `*SETTIME* - Configure your daily Lunch or Dinner reminder times\n` +
+                             `*RESET CREDENTIALS* - Erase your saved DineEase username & password\n` +
+                             `*HELP* - Show this list of commands`;
+            await reply(helpText);
+            return;
+        }
+
         if (text === 'HI' || text === 'HELLO' || text === 'START') {
             await closeUserPage(employee.id);
             await resetState(employee.id);
