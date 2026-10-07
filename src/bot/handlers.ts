@@ -62,6 +62,15 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
             return;
         }
 
+        if (text === 'RESET DATE') {
+            await prisma.employee.update({
+                where: { id: employee.id },
+                data: { lastLunchReminderDate: "2000-01-01", lastDinnerReminderDate: "2000-01-01" }
+            });
+            await reply('✅ Dev: Reminder dates reset to 2000-01-01! The cron job can now trigger again today.');
+            return;
+        }
+
         if (text === 'HELP') {
             const helpText = `🤖 *DineEase Bot Commands*\n\n` +
                              `*HI* / *START* - Start a new food order manually\n` +
