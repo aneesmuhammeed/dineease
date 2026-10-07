@@ -19,7 +19,9 @@ export const startDailyScheduler = () => {
             });
 
             for (const employee of activeEmployees) {
-                const chatId = `${employee.whatsappNumber}@s.whatsapp.net`;
+                const chatId = employee.whatsappNumber.includes('@') 
+                    ? employee.whatsappNumber 
+                    : `${employee.whatsappNumber}@s.whatsapp.net`;
 
                 // Check Lunch Reminder
                 if (employee.lunchReminderTime === currentTime && employee.lastLunchReminderDate !== currentDate) {

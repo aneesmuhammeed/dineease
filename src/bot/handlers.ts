@@ -27,7 +27,8 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
     // Ignore groups, broadcasts, and empty messages
     if (from.endsWith('@g.us') || from === 'status@broadcast' || !body) return;
 
-    const whatsappNumber = from.split('@')[0];
+    // We store the full JID (e.g. 1234@s.whatsapp.net or 1234@lid) to properly route messages back
+    const whatsappNumber = from;
     let text = body.trim().toUpperCase();
 
     const reply = async (text: string) => {
@@ -72,7 +73,9 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
         }
 
         if (text === 'TRIGGER LUNCH') {
-            const chatId = `${employee.whatsappNumber}@s.whatsapp.net`;
+            const chatId = employee.whatsappNumber.includes('@') 
+                ? employee.whatsappNumber 
+                : `${employee.whatsappNumber}@s.whatsapp.net`;
             try {
                 // Send a test message using 'from'
                 await whatsappSocket.sendMessage(from, { text: "1. Message sent using 'from'" });
