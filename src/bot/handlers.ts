@@ -71,6 +71,17 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
             return;
         }
 
+        if (text === 'TRIGGER LUNCH') {
+            const chatId = `${employee.whatsappNumber}@s.whatsapp.net`;
+            try {
+                await whatsappSocket.sendMessage(chatId, { text: "⏰ *TEST CRON JOB*\n\nIt's time to order your Lunch!\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner" });
+                await reply(`✅ Successfully dispatched message to ${chatId}`);
+            } catch (err: any) {
+                await reply(`❌ Error dispatching message: ${err.message}`);
+            }
+            return;
+        }
+
         if (text === 'HELP') {
             const helpText = `🤖 *DineEase Bot Commands*\n\n` +
                              `*HI* / *START* - Start a new food order manually\n` +
