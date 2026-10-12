@@ -1,6 +1,6 @@
 import { proto } from '@whiskeysockets/baileys';
 import { getOrCreateState, updateState, resetState, BotState } from './stateMachine';
-import { scrapeAvailableFood, addToPlateAndVerify, processFinalOrder, closeUserPage } from '../automation/dineEase';  
+import { scrapeAvailableFood, addToPlateAndVerify, processFinalOrder, closeUserPage } from '../automation/dineEase';
 import prisma from '../db/prisma';
 import { whatsappSocket } from './client';
 
@@ -8,22 +8,33 @@ export const pendingOptionsCache = new Map<number, any[]>();
 export const bookingInfoCache = new Map<number, any>();
 export const pollKeyCache = new Map<number, any>();
 
+export const formatTimeDisplay = (timeStr?: string | null): string => {
+    if (!timeStr) return 'Turned Off ❌';
+    const [hStr, mStr] = timeStr.split(':');
+    let h = parseInt(hStr, 10);
+    const m = (mStr || '00').padStart(2, '0');
+    const period = h >= 12 ? 'PM' : 'AM';
+    if (h > 12) h -= 12;
+    if (h === 0) h = 12;
+    return `${h.toString().padStart(2, '0')}:${m} ${period} ✅`;
+};
+
 export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
     const from = msg.key?.remoteJid;
     if (!from) return;
-    
+
     const getBody = (message: any): string => {
         if (!message) return '';
-        return message.conversation || 
-               message.extendedTextMessage?.text || 
-               message.ephemeralMessage?.message?.conversation ||
-               message.ephemeralMessage?.message?.extendedTextMessage?.text || '';
+        return message.conversation ||
+            message.extendedTextMessage?.text ||
+            message.ephemeralMessage?.message?.conversation ||
+            message.ephemeralMessage?.message?.extendedTextMessage?.text || '';
     };
-    
+
     const body = getBody(msg.message);
-    
+
     console.log(`\n[DEBUG] Received message: "${body}" from: ${from}`);
-    
+
     // Ignore groups, broadcasts, and empty messages
     if (from.endsWith('@g.us') || from === 'status@broadcast' || !body) return;
 
@@ -35,7 +46,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
         await whatsappSocket.sendMessage(from, { text });
     };
 
-    
+
     let employeeId: number | null = null;
     try {
         const session = await getOrCreateState(whatsappNumber);
@@ -43,12 +54,67 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
         const { employee, state } = session;
         employeeId = employee.id;
 
-        
+
         if (text === 'SETTIME') {
             await closeUserPage(employee.id);
             await resetState(employee.id);
-            await whatsappSocket.sendMessage(from, { text: 'Which meal reminder would you like to set?\n\nA. Lunch\nB. Dinner' });
+            const statusMsg = `Configure your daily meal reminders:\n\n` +
+                `Current Status:\n` +
+                `• Lunch: ${formatTimeDisplay(employee.lunchReminderTime)}\n` +
+                `• Dinner: ${formatTimeDisplay(employee.dinnerReminderTime)}\n\n` +
+                `A. Set Lunch reminder\n` +
+                `B. Set Dinner reminder\n` +
+                `C. Turn off reminders`;
+            await whatsappSocket.sendMessage(from, { text: statusMsg });
             await updateState(employee.id, { state: BotState.TIMESET_MEAL_SELECTION });
+            return;
+        }
+
+        if (text === 'STOP LUNCH' || text === 'OFF LUNCH' || text === 'TURNOFF LUNCH') {
+            await closeUserPage(employee.id);
+            await resetState(employee.id);
+            await prisma.employee.update({
+                where: { id: employee.id },
+                data: { lunchReminderTime: null }
+            });
+            await reply('🛑 Your daily *Lunch reminder* has been turned off.\n\nYou will no longer receive automated lunch reminder alerts. Reply with *SETTIME* anytime to turn them back on.');
+            return;
+        }
+
+        if (text === 'STOP DINNER' || text === 'OFF DINNER' || text === 'TURNOFF DINNER') {
+            await closeUserPage(employee.id);
+            await resetState(employee.id);
+            await prisma.employee.update({
+                where: { id: employee.id },
+                data: { dinnerReminderTime: null }
+            });
+            await reply('🛑 Your daily *Dinner reminder* has been turned off.\n\nYou will no longer receive automated dinner reminder alerts. Reply with *SETTIME* anytime to turn them back on.');
+            return;
+        }
+
+        if (text === 'STOP ALL' || text === 'OFF ALL' || text === 'TURNOFF ALL') {
+            await closeUserPage(employee.id);
+            await resetState(employee.id);
+            await prisma.employee.update({
+                where: { id: employee.id },
+                data: { lunchReminderTime: null, dinnerReminderTime: null }
+            });
+            await reply('🛑 All daily reminders (*Lunch & Dinner*) have been turned off.\n\nYou will no longer receive automated reminder alerts. Reply with *SETTIME* anytime to turn them back on.');
+            return;
+        }
+
+        if (['STOP', 'OFF', 'TURNOFF', 'STOP REMINDERS', 'TURN OFF REMINDERS', 'STOP REMINDER', 'TURN OFF'].includes(text)) {
+            await closeUserPage(employee.id);
+            await resetState(employee.id);
+            const statusMsg = `Which reminder would you like to turn off?\n\n` +
+                `Current Status:\n` +
+                `• Lunch: ${formatTimeDisplay(employee.lunchReminderTime)}\n` +
+                `• Dinner: ${formatTimeDisplay(employee.dinnerReminderTime)}\n\n` +
+                `A. Turn off Lunch reminder\n` +
+                `B. Turn off Dinner reminder\n` +
+                `C. Turn off All reminders`;
+            await whatsappSocket.sendMessage(from, { text: statusMsg });
+            await updateState(employee.id, { state: BotState.TURNOFF_REMINDER_SELECTION });
             return;
         }
 
@@ -73,16 +139,16 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
         }
 
         if (text === 'TRIGGER LUNCH') {
-            const chatId = employee.whatsappNumber.includes('@') 
-                ? employee.whatsappNumber 
+            const chatId = employee.whatsappNumber.includes('@')
+                ? employee.whatsappNumber
                 : `${employee.whatsappNumber}@s.whatsapp.net`;
             try {
                 // Send a test message using 'from'
                 await whatsappSocket.sendMessage(from, { text: "1. Message sent using 'from'" });
-                
+
                 // Send a test message using 'chatId'
                 await whatsappSocket.sendMessage(chatId, { text: "2. Message sent using 'chatId'" });
-                
+
                 await reply(`✅ Debug Info:\nfrom: ${from}\nchatId: ${chatId}\nEqual? ${from === chatId}`);
             } catch (err: any) {
                 await reply(`❌ Error dispatching message: ${err.message}`);
@@ -92,10 +158,14 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
 
         if (text === 'HELP') {
             const helpText = `🤖 *DineEase Bot Commands*\n\n` +
-                             `*HI* / *START* - Start a new food order manually\n` +
-                             `*SETTIME* - Configure your daily Lunch or Dinner reminder times\n` +
-                             `*RESET CREDENTIALS* - Erase your saved DineEase username & password\n` +
-                             `*HELP* - Show this list of commands`;
+                `*HI* / *START* - Start a new food order manually\n` +
+                `*SETTIME* - Configure daily Lunch or Dinner reminder times\n` +
+                `*STOP* / *OFF* - Turn off daily reminders\n` +
+                `*STOP LUNCH* - Turn off Lunch reminder immediately\n` +
+                `*STOP DINNER* - Turn off Dinner reminder immediately\n` +
+                `*STOP ALL* - Turn off All reminders immediately\n` +
+                `*RESET CREDENTIALS* - Erase your saved DineEase username & password\n` +
+                `*HELP* - Show this list of commands`;
             await reply(helpText);
             return;
         }
@@ -103,7 +173,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
         if (text === 'HI' || text === 'HELLO' || text === 'START') {
             await closeUserPage(employee.id);
             await resetState(employee.id);
-            
+
             if (!employee.dineEaseUsername || !employee.dineEasePassword) {
                 await reply('Welcome! To automate your DineEase orders, I need your DineEase login details.\n\nPlease enter your DineEase *Username*:');
                 await updateState(employee.id, { state: BotState.AWAITING_USERNAME });
@@ -125,25 +195,35 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 } else if (text === 'B' || text === 'DINNER') {
                     await whatsappSocket.sendMessage(from, { text: 'Select Dinner Reminder Time:\n\nA. 10:00 AM\nB. 12:30 PM\nC. 03:30 PM\nD. Custom time' });
                     await updateState(employee.id, { state: BotState.TIMESET_DINNER_POLL });
+                } else if (text === 'C' || text === 'OFF' || text === 'TURNOFF' || text === 'STOP') {
+                    const statusMsg = `Which reminder would you like to turn off?\n\n` +
+                        `Current Status:\n` +
+                        `• Lunch: ${formatTimeDisplay(employee.lunchReminderTime)}\n` +
+                        `• Dinner: ${formatTimeDisplay(employee.dinnerReminderTime)}\n\n` +
+                        `A. Turn off Lunch reminder\n` +
+                        `B. Turn off Dinner reminder\n` +
+                        `C. Turn off All reminders`;
+                    await whatsappSocket.sendMessage(from, { text: statusMsg });
+                    await updateState(employee.id, { state: BotState.TURNOFF_REMINDER_SELECTION });
                 } else {
-                    await whatsappSocket.sendMessage(from, { text: 'Please select A for Lunch or B for Dinner.' });
+                    await whatsappSocket.sendMessage(from, { text: 'Please select A for Lunch, B for Dinner, or C to turn off reminders.' });
                 }
                 break;
 
             case BotState.TIMESET_LUNCH_POLL:
                 const prevLunchKey = pollKeyCache.get(employee.id);
                 if (prevLunchKey) await whatsappSocket.sendMessage(from, { delete: prevLunchKey });
-                
+
                 if (text === 'A') {
-                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: '17:30' }});
+                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: '17:30' } });
                     await reply('✅ Lunch reminder set for 05:30 PM.');
                     await resetState(employee.id);
                 } else if (text === 'B') {
-                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: '20:00' }});
+                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: '20:00' } });
                     await reply('✅ Lunch reminder set for 08:00 PM.');
                     await resetState(employee.id);
                 } else if (text === 'C') {
-                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: '21:30' }});
+                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: '21:30' } });
                     await reply('✅ Lunch reminder set for 09:30 PM.');
                     await resetState(employee.id);
                 } else if (text === 'D') {
@@ -157,17 +237,17 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
             case BotState.TIMESET_DINNER_POLL:
                 const prevDinnerKey = pollKeyCache.get(employee.id);
                 if (prevDinnerKey) await whatsappSocket.sendMessage(from, { delete: prevDinnerKey });
-                
+
                 if (text === 'A') {
-                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: '10:00' }});
+                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: '10:00' } });
                     await reply('✅ Dinner reminder set for 10:00 AM.');
                     await resetState(employee.id);
                 } else if (text === 'B') {
-                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: '12:30' }});
+                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: '12:30' } });
                     await reply('✅ Dinner reminder set for 12:30 PM.');
                     await resetState(employee.id);
                 } else if (text === 'C') {
-                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: '15:30' }});
+                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: '15:30' } });
                     await reply('✅ Dinner reminder set for 03:30 PM.');
                     await resetState(employee.id);
                 } else if (text === 'D') {
@@ -177,7 +257,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     await whatsappSocket.sendMessage(from, { text: 'Invalid option. Please reply with A, B, C, or D.' });
                 }
                 break;
-                
+
             case BotState.TIMESET_CUSTOM_LUNCH_TIME:
             case BotState.TIMESET_CUSTOM_DINNER_TIME:
                 const timeMatch = text.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
@@ -188,34 +268,61 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 let h = parseInt(timeMatch[1]);
                 const m = parseInt(timeMatch[2]);
                 const period = timeMatch[3].toUpperCase();
-                
+
                 if (h > 12 || h < 1 || m > 59 || m < 0) {
                     await reply('Invalid time. Please use valid HH:MM AM/PM format.');
                     break;
                 }
-                
+
                 let h24 = h;
                 if (period === 'PM' && h !== 12) h24 += 12;
                 if (period === 'AM' && h === 12) h24 = 0;
-                
+
                 const timeStr = `${h24.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
-                
+
                 if (state.state === BotState.TIMESET_CUSTOM_LUNCH_TIME) {
                     if (h24 >= 22) {
                         await reply('Time must be before 10:00 PM. Please try again.');
                         break;
                     }
-                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: timeStr }});
+                    await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: timeStr } });
                     await reply(`✅ Custom lunch reminder set for ${timeMatch[0].toUpperCase()}.`);
                 } else {
                     if (h24 >= 17) {
                         await reply('Time must be before 05:00 PM. Please try again.');
                         break;
                     }
-                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: timeStr }});
+                    await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: timeStr } });
                     await reply(`✅ Custom dinner reminder set for ${timeMatch[0].toUpperCase()}.`);
                 }
                 await resetState(employee.id);
+                break;
+
+            case BotState.TURNOFF_REMINDER_SELECTION:
+                if (text === 'A' || text === 'LUNCH') {
+                    await prisma.employee.update({
+                        where: { id: employee.id },
+                        data: { lunchReminderTime: null }
+                    });
+                    await reply('🛑 Your daily *Lunch reminder* has been turned off.\n\nReply with *SETTIME* anytime to configure it again.');
+                    await resetState(employee.id);
+                } else if (text === 'B' || text === 'DINNER') {
+                    await prisma.employee.update({
+                        where: { id: employee.id },
+                        data: { dinnerReminderTime: null }
+                    });
+                    await reply('🛑 Your daily *Dinner reminder* has been turned off.\n\nReply with *SETTIME* anytime to configure it again.');
+                    await resetState(employee.id);
+                } else if (text === 'C' || text === 'ALL') {
+                    await prisma.employee.update({
+                        where: { id: employee.id },
+                        data: { lunchReminderTime: null, dinnerReminderTime: null }
+                    });
+                    await reply('🛑 All daily reminders (*Lunch & Dinner*) have been turned off.\n\nReply with *SETTIME* anytime to configure them again.');
+                    await resetState(employee.id);
+                } else {
+                    await whatsappSocket.sendMessage(from, { text: 'Invalid option. Please reply with A for Lunch, B for Dinner, or C for All reminders.' });
+                }
                 break;
 
             case BotState.IDLE:
@@ -237,7 +344,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     data: { dineEasePassword: body.trim() }
                 });
                 await reply('Credentials saved successfully! (Note: Delete your password message for security if you wish).\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
-                
+
                 await updateState(employee.id, { state: BotState.MENU_SENT });
                 break;
 
@@ -245,13 +352,13 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 if (['A', 'B', 'C'].includes(text)) {
                     const mealMap: { [key: string]: string } = { 'A': 'Breakfast', 'B': 'Lunch', 'C': 'Dinner' };
                     const selectedMeal = mealMap[text];
-                    
+
                     await reply(`Searching DineEase menu for ${selectedMeal}...\nPlease wait a moment.`);
-                    
+
                     await updateState(employee.id, { state: BotState.MEAL_SELECTED, selectedMeal });
-                    
+
                     const { foodOptions, bookingInfo } = await scrapeAvailableFood(employee, selectedMeal);
-                    
+
                     if (!foodOptions || foodOptions.length === 0) {
                         await reply(`Sorry, no food options found for ${selectedMeal}.`);
                         await resetState(employee.id);
@@ -273,7 +380,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                         const letter = String.fromCharCode(65 + idx);
                         optionsText += `${letter}. *${food.name}* - ${food.price}\n   _${food.desc}_\n\n`;
                     });
-                    
+
                     await reply(optionsText);
                     await updateState(employee.id, { state: BotState.FOOD_SELECTION_PENDING });
                 } else {
@@ -289,21 +396,21 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                         await resetState(employee.id);
                         return;
                     }
-                    
+
                     const selectedIdx = text.charCodeAt(0) - 65;
                     if (selectedIdx < 0 || selectedIdx >= options.length) {
                         await reply('Invalid choice. Please select a valid letter.');
                         return;
                     }
-                    
+
                     const selectedFood = options[selectedIdx];
-                    
+
                     await reply(`Adding *${selectedFood.name}* to the plate... Please wait.`);
-                    
+
                     await updateState(employee.id, { selectedFood: selectedFood.name, cartTotal: parseFloat(selectedFood.price.replace(/[^0-9.]/g, '')) || 0 });
 
                     const result = await addToPlateAndVerify(employee, { ...state, selectedFood: selectedFood.name });
-                    
+
                     if (!result.success) {
                         await reply(`Failed to add ${selectedFood.name} to plate: ${result.error}\n\nPlease try again later.`);
                         await resetState(employee.id);
@@ -311,7 +418,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     }
 
                     await updateState(employee.id, { state: BotState.FIRST_CONFIRMATION_PENDING });
-                    
+
                     const info = bookingInfoCache.get(employee.id);
                     const dateDisplay = info?.pickUpDate ? info.pickUpDate : "Tomorrow";
 
@@ -325,9 +432,9 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
             case BotState.FIRST_CONFIRMATION_PENDING:
                 if (text === 'P' || text === 'PROCEED') {
                     await reply('Finalizing your order... Please wait.');
-                    
+
                     const result = await processFinalOrder(employee, state);
-                    
+
                     if (result.success) {
                         let confirmationMsg = `✅ Order Confirmed!\n\n`;
                         if (result.orderDetails && Object.keys(result.orderDetails).length > 0) {
@@ -340,7 +447,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                         const info = bookingInfoCache.get(employee.id);
                         const dateDisplay = info?.pickUpDate ? `on ${info.pickUpDate}` : "for tomorrow";
                         confirmationMsg += `\nYour meal has been booked ${dateDisplay}.`;
-                        
+
                         await reply(confirmationMsg.trim());
                     } else {
                         await reply(`❌ Order Failed.\nReason: ${result.error}\n\nPlease try again later.`);

@@ -19,6 +19,11 @@ export const startDailyScheduler = () => {
             });
 
             for (const employee of activeEmployees) {
+                // Skip if reminders are turned off
+                if (!employee.lunchReminderTime && !employee.dinnerReminderTime) {
+                    continue;
+                }
+
                 const chatId = employee.whatsappNumber.includes('@') 
                     ? employee.whatsappNumber 
                     : `${employee.whatsappNumber}@s.whatsapp.net`;
