@@ -64,10 +64,24 @@ class DineEaseSession {
             body: params.toString()
         });
 
-        // 302 or 303 Redirect to dashboard indicates successful authentication
-        // A 200 response with no redirect means login failed and the login form was re-rendered
-        if (res.status !== 302 && res.status !== 303) {
-            throw new Error(`Login failed (Status: ${res.status}). Incorrect username or password.`);
+        // Verify next screen content (e.g. Dashboard with Logout, Your Plate, Order cutoff)
+        const loc = res.headers.get('location') || '/';
+        const targetUrl = loc.startsWith('http') ? loc : `${DINE_EASE_URL}${loc}`;
+        const nextScreenRes = await this.request(targetUrl);
+        const nextHtml = await nextScreenRes.text();
+
+        const hasNextScreenContent =
+            nextHtml.includes('logout') ||
+            nextHtml.includes('Logout') ||
+            nextHtml.includes('Your Plate') ||
+            nextHtml.includes('Order pick up date') ||
+            nextHtml.includes('Order your food before');
+
+        const isRedirect = (res.status === 302 || res.status === 303);
+
+        // If no next screen content is present and it didn't redirect, credentials are invalid
+        if (!hasNextScreenContent && !isRedirect) {
+            throw new Error(`Login failed (Status: ${res.status}). Next screen content not found.`);
         }
     }
 

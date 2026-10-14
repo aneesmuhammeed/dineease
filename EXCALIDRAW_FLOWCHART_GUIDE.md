@@ -45,7 +45,9 @@ flowchart TD
     
     CHECK_CREDS -- "No (First Time)" --> PROMPT_USER["💬 'Enter your DineEase Username:'\nState: AWAITING_USERNAME"]
     PROMPT_USER --> RCV_USER["👤 Sends Username"] --> SAVE_USER["💾 Save Username in DB\nPrompt: 'Enter Password:'\nState: AWAITING_PASSWORD"]
-    SAVE_USER --> RCV_PASS["👤 Sends Password"] --> SAVE_PASS["💾 Save Password in DB\nShow Meal Menu"] --> MENU_SENT_STATE
+    SAVE_USER --> RCV_PASS["👤 Sends Password"] --> VERIFY_PASS{"Verify Login &\nCheck Next Screen Content"}
+    VERIFY_PASS -- "Failed" --> PASS_ERR["❌ 'Login Failed! Try again'\nState: AWAITING_PASSWORD"]
+    VERIFY_PASS -- "Success" --> SAVE_PASS["💾 Save Password in DB\nShow Meal Menu"] --> MENU_SENT_STATE
 
     CHECK_CREDS -- "Yes" --> PROMPT_MEAL["💬 'Choose your meal:\nA. Breakfast\nB. Lunch\nC. Dinner'\nState: MENU_SENT"]
     PROMPT_MEAL --> MENU_SENT_STATE["State: MENU_SENT"]
