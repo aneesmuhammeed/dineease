@@ -1,6 +1,6 @@
 import { proto } from '@whiskeysockets/baileys';
 import { getOrCreateState, updateState, resetState, BotState } from './stateMachine';
-import { scrapeAvailableFood, addToPlateAndVerify, processFinalOrder, closeUserPage } from '../automation/dineEase';
+import { scrapeAvailableFood, addToPlateAndVerify, processFinalOrder, closeUserPage, verifyAndSaveSession } from '../automation/dineEase';
 import prisma from '../db/prisma';
 import { whatsappSocket } from './client';
 
@@ -339,11 +339,42 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 break;
 
             case BotState.AWAITING_PASSWORD:
+                const enteredPassword = body.trim();
+                const username = employee.dineEaseUsername;
+
+                if (!username) {
+                    await reply('⚠️ Username not found. Please reply with *HI* to enter your username first.');
+                    await resetState(employee.id);
+                    break;
+                }
+
+                await reply('⏳ Verifying your credentials with DineEase, please wait a moment...');
+
+                const isValid = await verifyAndSaveSession(employee.id, username, enteredPassword);
+
+                if (!isValid) {
+                    await reply(
+                        '❌ *Login Failed!*\n\n' +
+                        'The username or password you entered is incorrect on DineEase.\n\n' +
+                        'Please enter your DineEase *Password* again to retry (or reply with *HI* to re-enter your username):'
+                    );
+                    break;
+                }
+
+                // Credentials verified successfully - save password and show menu
                 await prisma.employee.update({
                     where: { id: employee.id },
-                    data: { dineEasePassword: body.trim() }
+                    data: { dineEasePassword: enteredPassword }
                 });
-                await reply('Credentials saved successfully! (Note: Delete your password message for security if you wish).\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
+
+                await reply(
+                    '✅ *Login verified successfully!*\n' +
+                    '(Note: You may delete your password message for security if you wish).\n\n' +
+                    'Please choose your meal:\n\n' +
+                    'A. Breakfast\n' +
+                    'B. Lunch\n' +
+                    'C. Dinner'
+                );
 
                 await updateState(employee.id, { state: BotState.MENU_SENT });
                 break;

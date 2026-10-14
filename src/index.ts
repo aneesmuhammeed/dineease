@@ -1,10 +1,17 @@
 import 'dotenv/config';
+import dns from 'node:dns';
+import { Agent, setGlobalDispatcher } from 'undici';
 import { initWhatsApp, whatsappSocket, currentQR } from './bot/client';
 import { handleIncomingMessage } from './bot/handlers';
 import { startDailyScheduler } from './scheduler/daily';
 import { startTimeoutSweeper } from './bot/timeouts';
 
 import express from 'express';
+
+dns.setDefaultResultOrder('ipv4first');
+setGlobalDispatcher(new Agent({
+    connect: { timeout: 30000 }
+}));
 
 process.on('uncaughtException', (err) => {
     console.error('CRITICAL: Uncaught Exception:', err);

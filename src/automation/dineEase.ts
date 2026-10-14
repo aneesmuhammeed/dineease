@@ -41,8 +41,8 @@ class DineEaseSession {
         return res;
     }
 
-    async login(employee: Employee) {
-        if (!employee.dineEaseUsername || !employee.dineEasePassword) {
+    async loginWithCredentials(username: string, pass: string) {
+        if (!username || !pass) {
             throw new Error('Employee DineEase credentials not found.');
         }
 
@@ -51,8 +51,8 @@ class DineEaseSession {
 
         // Post login
         const params = new URLSearchParams();
-        params.append('username', employee.dineEaseUsername);
-        params.append('password', employee.dineEasePassword);
+        params.append('username', username);
+        params.append('password', pass);
 
         const res = await this.request(`${DINE_EASE_URL}/login`, {
             method: 'POST',
@@ -64,15 +64,35 @@ class DineEaseSession {
             body: params.toString()
         });
 
-        // 2xx or 3xx Redirect usually means success
-        if (res.status >= 400) {
-            throw new Error(`Login failed with status ${res.status}`);
+        // 302 or 303 Redirect to dashboard indicates successful authentication
+        // A 200 response with no redirect means login failed and the login form was re-rendered
+        if (res.status !== 302 && res.status !== 303) {
+            throw new Error(`Login failed (Status: ${res.status}). Incorrect username or password.`);
         }
+    }
+
+    async login(employee: Employee) {
+        if (!employee.dineEaseUsername || !employee.dineEasePassword) {
+            throw new Error('Employee DineEase credentials not found.');
+        }
+        await this.loginWithCredentials(employee.dineEaseUsername, employee.dineEasePassword);
     }
 }
 
 // In-memory cache of sessions so we don't relogin every time
 const userSessions = new Map<number, DineEaseSession>();
+
+export const verifyAndSaveSession = async (employeeId: number, username: string, password: string): Promise<boolean> => {
+    try {
+        const session = new DineEaseSession();
+        await session.loginWithCredentials(username, password);
+        userSessions.set(employeeId, session);
+        return true;
+    } catch (err) {
+        console.error(`[DineEase] Credential verification failed for employee ${employeeId}:`, err);
+        return false;
+    }
+};
 
 const getOrCreateSession = async (employee: Employee): Promise<DineEaseSession> => {
     let session = userSessions.get(employee.id);
