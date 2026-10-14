@@ -33,7 +33,7 @@ export const startDailyScheduler = () => {
                     // Food order check temporarily disabled for testing/setup
                     // const hasOrdered = await hasOrderedMealOnWebsite(employee, 'Lunch');
                     
-                    await whatsappSocket.sendMessage(chatId, { text: "It's time to order your Lunch!\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner" });
+                    await whatsappSocket.sendMessage(chatId, { text: "It's time to order your Lunch!\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner\nD. Specials" });
                     
                     await prisma.conversationState.upsert({
                         where: { employeeId: employee.id },
@@ -52,7 +52,7 @@ export const startDailyScheduler = () => {
                     // Food order check temporarily disabled for testing/setup
                     // const hasOrdered = await hasOrderedMealOnWebsite(employee, 'Dinner');
                     
-                    await whatsappSocket.sendMessage(chatId, { text: "It's time to order your Dinner!\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner" });
+                    await whatsappSocket.sendMessage(chatId, { text: "It's time to order your Dinner!\n\nPlease choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner\nD. Specials" });
                     
                     await prisma.conversationState.upsert({
                         where: { employeeId: employee.id },

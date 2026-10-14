@@ -178,7 +178,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 await reply('Welcome! To automate your DineEase orders, I need your DineEase login details.\n\nPlease enter your DineEase *Username*:');
                 await updateState(employee.id, { state: BotState.AWAITING_USERNAME });
             } else {
-                await reply('Please choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner');
+                await reply('Please choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner\nD. Specials');
                 await updateState(employee.id, { state: BotState.MENU_SENT });
             }
             return;
@@ -373,17 +373,28 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     'Please choose your meal:\n\n' +
                     'A. Breakfast\n' +
                     'B. Lunch\n' +
-                    'C. Dinner'
+                    'C. Dinner\n' +
+                    'D. Specials'
                 );
 
                 await updateState(employee.id, { state: BotState.MENU_SENT });
                 break;
 
             case BotState.MENU_SENT:
-                if (['A', 'B', 'C'].includes(text)) {
-                    const mealMap: { [key: string]: string } = { 'A': 'Breakfast', 'B': 'Lunch', 'C': 'Dinner' };
-                    const selectedMeal = mealMap[text];
+                const mealMap: { [key: string]: string } = {
+                    'A': 'Breakfast',
+                    'B': 'Lunch',
+                    'C': 'Dinner',
+                    'D': 'Specials',
+                    'BREAKFAST': 'Breakfast',
+                    'LUNCH': 'Lunch',
+                    'DINNER': 'Dinner',
+                    'SPECIALS': 'Specials',
+                    'SPECIAL': 'Specials'
+                };
+                const selectedMeal = mealMap[text];
 
+                if (selectedMeal) {
                     await reply(`Searching DineEase menu for ${selectedMeal}...\nPlease wait a moment.`);
 
                     await updateState(employee.id, { state: BotState.MEAL_SELECTED, selectedMeal });
@@ -415,7 +426,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     await reply(optionsText);
                     await updateState(employee.id, { state: BotState.FOOD_SELECTION_PENDING });
                 } else {
-                    await reply('Invalid choice. Please reply with A, B, or C.');
+                    await reply('Invalid choice. Please reply with A, B, C, or D.');
                 }
                 break;
 

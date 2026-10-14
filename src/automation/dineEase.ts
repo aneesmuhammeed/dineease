@@ -5,9 +5,11 @@ import prisma from '../db/prisma';
 const DINE_EASE_URL = 'https://dineeas.com';
 
 const getCategoryUrl = (meal: string) => {
-    if (meal === 'Breakfast') return `${DINE_EASE_URL}/order?category=1`;
-    if (meal === 'Lunch') return `${DINE_EASE_URL}/order?category=2`;
-    if (meal === 'Dinner') return `${DINE_EASE_URL}/order?category=7`;
+    const m = meal.toLowerCase();
+    if (m === 'breakfast') return `${DINE_EASE_URL}/order?category=1`;
+    if (m === 'lunch') return `${DINE_EASE_URL}/order?category=2`;
+    if (m === 'dinner') return `${DINE_EASE_URL}/order?category=7`;
+    if (m === 'specials' || m === 'special') return `${DINE_EASE_URL}/order?category=2&subcategory=39`;
     return `${DINE_EASE_URL}/order?category=1`;
 };
 
@@ -356,7 +358,7 @@ export const hasOrderedMealOnWebsite = async (employee: Employee, meal: string):
         
         // Fallback: Check if the "Add to Plate" buttons are available on the menu page
         const categoryUrl = getCategoryUrl(meal);
-        const menuResponse = await fetch(`${DINE_EASE_URL}${categoryUrl}`, {
+        const menuResponse = await fetch(categoryUrl, {
             headers: { 'Cookie': session.getCookieString() }
         });
         const menuHtml = await menuResponse.text();
