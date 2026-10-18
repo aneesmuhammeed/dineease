@@ -1,13 +1,18 @@
 import cron from 'node-cron';
 import prisma from '../db/prisma';
-import { whatsappSocket } from '../bot/client';
+import { whatsappSocket, isWhatsAppConnected } from '../bot/client';
 import { BotState } from '../bot/stateMachine';
 import { hasOrderedMealOnWebsite } from '../automation/dineEase';
 
 export const startDailyScheduler = () => {
     // Run every minute to check for dynamic times
     cron.schedule('* * * * *', async () => {
+        if (!whatsappSocket || !isWhatsAppConnected) {
+            return;
+        }
+
         const now = new Date();
+
         const currentHour = now.getHours().toString().padStart(2, '0');
         const currentMin = now.getMinutes().toString().padStart(2, '0');
         const currentTime = `${currentHour}:${currentMin}`;

@@ -43,6 +43,10 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
     let text = body.trim().toUpperCase();
 
     const reply = async (text: string) => {
+        if (!whatsappSocket) {
+            console.error('[WhatsApp] Cannot send reply: WhatsApp socket is disconnected.');
+            return;
+        }
         await whatsappSocket.sendMessage(from, { text });
     };
 

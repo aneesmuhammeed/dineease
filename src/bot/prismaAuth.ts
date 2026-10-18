@@ -79,3 +79,19 @@ export const usePrismaAuthState = async (sessionId: string): Promise<{ state: Au
         }
     };
 };
+
+export const clearPrismaAuthState = async (sessionId: string = 'baileys-session'): Promise<void> => {
+    try {
+        const deleted = await prisma.baileysAuth.deleteMany({
+            where: {
+                id: {
+                    startsWith: `${sessionId}-`
+                }
+            }
+        });
+        console.log(`[Auth] Cleared ${deleted.count} session records for '${sessionId}' from database.`);
+    } catch (error) {
+        console.error(`[Auth] Error clearing session records for '${sessionId}':`, error);
+    }
+};
+

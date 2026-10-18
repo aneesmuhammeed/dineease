@@ -1,9 +1,9 @@
 services:
-  - type: worker
+  - type: web
     name: dineease-whatsapp-bot
     env: node
     region: frankfurt
-    plan: free # Free tier supported because we use Cloud Postgres
+    plan: free # Free tier supported for web services
     buildCommand: npm install && npx playwright install --with-deps chromium && npx prisma generate
     startCommand: npx prisma db push && npx tsx src/index.ts
     envVars:
