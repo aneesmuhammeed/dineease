@@ -19,6 +19,22 @@ export const formatTimeDisplay = (timeStr?: string | null): string => {
     return `${h.toString().padStart(2, '0')}:${m} ${period} ✅`;
 };
 
+export const isGreetingMessage = (cleanText: string, raw: string): boolean => {
+    const greetingWords = new Set([
+        'hi', 'hy', 'hii', 'hiii', 'hiiii',
+        'hey', 'heyy', 'heyyy',
+        'hello', 'helo', 'hellow', 'hlo',
+        'hai', 'haai', 'hola', 'yo',
+        'start', 'menu', 'order', 'food', 'restart',
+        'goodmorning', 'goodafternoon', 'goodevening'
+    ]);
+
+    if (greetingWords.has(cleanText)) return true;
+
+    // Matches greetings with extra words like "hi bot", "hy dineease", "hello!", "hey there"
+    return /^(h+[i|y]+|h+e+y+|h+e+l+o+|h+l+o+|h+a+i+|hola|yo|start|menu|order|restart)\b/i.test(raw.trim());
+};
+
 export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
     const from = msg.key?.remoteJid;
     if (!from) return;
@@ -173,15 +189,27 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
             return;
         }
 
-        if (['hi', 'hello', 'start', 'menu', 'hey', 'order'].includes(cleanText)) {
+        if (isGreetingMessage(cleanText, raw)) {
             await closeUserPage(employee.id);
             await resetState(employee.id);
 
             if (!employee.dineEaseUsername || !employee.dineEasePassword) {
-                await reply('Welcome! To automate your DineEase orders, I need your DineEase login details.\n\nPlease enter your DineEase *Username*:');
+                await reply(
+                    '👋 *Welcome to DineEase Bot!*\n\n' +
+                    'To automate your DineEase meal orders, I need your login credentials.\n\n' +
+                    'Please enter your DineEase *Username*:'
+                );
                 await updateState(employee.id, { state: BotState.AWAITING_USERNAME });
             } else {
-                await reply('Please choose your meal:\n\nA. Breakfast\nB. Lunch\nC. Dinner\nD. Specials');
+                await reply(
+                    '👋 *Welcome to DineEase Bot!*\n\n' +
+                    'Please choose your meal:\n\n' +
+                    'A. Breakfast\n' +
+                    'B. Lunch\n' +
+                    'C. Dinner\n' +
+                    'D. Specials\n\n' +
+                    '💡 _Reply with *SETTIME* to configure daily reminders, or *HELP* for options._'
+                );
                 await updateState(employee.id, { state: BotState.MENU_SENT });
             }
             return;
@@ -191,7 +219,13 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
         switch (state.state) {
             case BotState.TIMESET_MEAL_SELECTION:
                 const prevMealKey = pollKeyCache.get(employee.id);
-                if (prevMealKey) await whatsappSocket.sendMessage(from, { delete: prevMealKey });
+                if (prevMealKey) {
+                    try {
+                        await whatsappSocket.sendMessage(from, { delete: prevMealKey });
+                    } catch (e) {
+                        console.warn('Failed to delete previous meal poll:', e);
+                    }
+                }
 
                 if (firstLetter === 'A' || cleanText === 'lunch') {
                     await whatsappSocket.sendMessage(from, { text: 'Select Lunch Reminder Time:\n\nA. 05:30 PM\nB. 08:00 PM\nC. 09:30 PM\nD. Custom time' });
@@ -216,7 +250,13 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
 
             case BotState.TIMESET_LUNCH_POLL:
                 const prevLunchKey = pollKeyCache.get(employee.id);
-                if (prevLunchKey) await whatsappSocket.sendMessage(from, { delete: prevLunchKey });
+                if (prevLunchKey) {
+                    try {
+                        await whatsappSocket.sendMessage(from, { delete: prevLunchKey });
+                    } catch (e) {
+                        console.warn('Failed to delete previous lunch poll:', e);
+                    }
+                }
 
                 if (firstLetter === 'A') {
                     await prisma.employee.update({ where: { id: employee.id }, data: { lunchReminderTime: '17:30' } });
@@ -240,7 +280,13 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
 
             case BotState.TIMESET_DINNER_POLL:
                 const prevDinnerKey = pollKeyCache.get(employee.id);
-                if (prevDinnerKey) await whatsappSocket.sendMessage(from, { delete: prevDinnerKey });
+                if (prevDinnerKey) {
+                    try {
+                        await whatsappSocket.sendMessage(from, { delete: prevDinnerKey });
+                    } catch (e) {
+                        console.warn('Failed to delete previous dinner poll:', e);
+                    }
+                }
 
                 if (firstLetter === 'A') {
                     await prisma.employee.update({ where: { id: employee.id }, data: { dinnerReminderTime: '10:00' } });
@@ -330,7 +376,10 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 break;
 
             case BotState.IDLE:
-                await reply('I am the DineEase Bot. Reply with "HI" or "START" to begin your food order.');
+                await reply(
+                    '👋 *Welcome to DineEase Bot!*\n\n' +
+                    'Reply with *HI* or *MENU* to begin ordering, *SETTIME* to configure daily meal reminders, or *HELP* for options.'
+                );
                 break;
 
             case BotState.AWAITING_USERNAME:
@@ -435,17 +484,23 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 break;
 
             case BotState.FOOD_SELECTION_PENDING:
-                if (firstLetter && firstLetter >= 'A' && firstLetter <= 'Z') {
+                const isSingleLetter = cleanText.length === 1 && cleanText >= 'a' && cleanText <= 'z';
+                const isDigit = /^[1-9]\d*$/.test(cleanText);
+
+                if (isSingleLetter || isDigit) {
                     const options = pendingOptionsCache.get(employee.id);
-                    if (!options) {
+                    if (!options || options.length === 0) {
                         await reply('Session expired. Please start over by sending "HI".');
                         await resetState(employee.id);
                         return;
                     }
 
-                    const selectedIdx = firstLetter.charCodeAt(0) - 65;
+                    const selectedIdx = isSingleLetter
+                        ? cleanText.charCodeAt(0) - 97
+                        : parseInt(cleanText, 10) - 1;
+
                     if (selectedIdx < 0 || selectedIdx >= options.length) {
-                        await reply('Invalid choice. Please select a valid letter.');
+                        await reply(`Invalid choice. Please reply with a letter between A and ${String.fromCharCode(64 + options.length)}.`);
                         return;
                     }
 
@@ -509,8 +564,12 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 break;
 
             default:
-                if (state.state === BotState.IDLE) {
-                    await reply('👋 Welcome to DineEase Bot!\n\nReply with *HI* or *MENU* to begin ordering, *SETTIME* to configure daily meal reminders, or *HELP* for options.');
+                await reply(
+                    '👋 *Welcome to DineEase Bot!*\n\n' +
+                    'Reply with *HI* or *MENU* to begin ordering, *SETTIME* to configure daily meal reminders, or *HELP* for options.'
+                );
+                if (employeeId) {
+                    await resetState(employeeId);
                 }
                 break;
         }

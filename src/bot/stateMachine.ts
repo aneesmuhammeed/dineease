@@ -24,7 +24,27 @@ export const getOrCreateState = async (whatsappNumber: string) => {
         where: { whatsappNumber }
     });
 
-    if (!employee || !employee.isActive) {
+    if (!employee) {
+        const phoneDigits = whatsappNumber.replace(/[^0-9]/g, '');
+        if (phoneDigits) {
+            employee = await prisma.employee.findFirst({
+                where: {
+                    OR: [
+                        { whatsappNumber: phoneDigits },
+                        { whatsappNumber: { startsWith: phoneDigits } }
+                    ]
+                }
+            });
+            if (employee) {
+                employee = await prisma.employee.update({
+                    where: { id: employee.id },
+                    data: { whatsappNumber }
+                });
+            }
+        }
+    }
+
+    if (!employee) {
         // Auto-register for testing purposes
         employee = await prisma.employee.create({
             data: {
@@ -34,6 +54,11 @@ export const getOrCreateState = async (whatsappNumber: string) => {
             }
         });
         console.log(`Auto-registered new test user: ${whatsappNumber}`);
+    } else if (!employee.isActive) {
+        employee = await prisma.employee.update({
+            where: { id: employee.id },
+            data: { isActive: true }
+        });
     }
 
     let state = await prisma.conversationState.findUnique({
