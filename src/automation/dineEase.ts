@@ -274,26 +274,42 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
     try {
         const session = await getOrCreateSession(employee);
 
-        const existingBooking = await prisma.booking.findFirst({
-            where: {
-                employeeId: employee.id,
-                date: { gte: new Date(new Date().setHours(0, 0, 0, 0) + 24 * 60 * 60 * 1000) },
-                meal: state.selectedMeal!,
-                status: 'SUCCESS'
-            }
-        });
+        if (state.selectedMeal) {
+            const existingBooking = await prisma.booking.findFirst({
+                where: {
+                    employeeId: employee.id,
+                    date: { gte: new Date(new Date().setHours(0, 0, 0, 0) + 24 * 60 * 60 * 1000) },
+                    meal: state.selectedMeal,
+                    status: 'SUCCESS'
+                }
+            });
 
-        if (existingBooking) throw new Error('A booking for this meal already exists.');
+            if (existingBooking) throw new Error('A booking for this meal already exists.');
+        }
 
         // Fetch dashboard to get Pay In Store Link
         const dashRes = await session.request(DINE_EASE_URL);
         const dashHtml = await dashRes.text();
         const $dash = cheerio.load(dashHtml);
 
-        const payInStoreLink = $dash('#cartModal a[href*="placeorder"]').attr('href') 
+        let payInStoreLink = $dash('#cartModal a[href*="placeorder"]').attr('href') 
             || $dash('a[href*="placeorder"]').attr('href')
             || $dash('#cartModal a.btn-info').attr('href');
         
+        // If cart is empty (e.g. session restart, worker spin-down, or dropped cookie), auto re-add to plate
+        if (!payInStoreLink && state.selectedFood && state.selectedMeal) {
+            console.log(`Cart was empty for ${employee.name}. Automatically re-adding ${state.selectedFood} to plate...`);
+            const reAdd = await addToPlateAndVerify(employee, state);
+            if (reAdd.success) {
+                const retryDash = await session.request(DINE_EASE_URL);
+                const retryHtml = await retryDash.text();
+                const $retryDash = cheerio.load(retryHtml);
+                payInStoreLink = $retryDash('#cartModal a[href*="placeorder"]').attr('href') 
+                    || $retryDash('a[href*="placeorder"]').attr('href')
+                    || $retryDash('#cartModal a.btn-info').attr('href');
+            }
+        }
+
         if (!payInStoreLink) {
             throw new Error('Cart is empty or Pay in Store button not found.');
         }
@@ -322,23 +338,25 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
         });
 
         // The URL usually contains the order reference or we can parse it from HTML.
-        // E.g. https://dineeas.com/success?ref=3724666351
-        // We'll just extract the ID from the payInStoreLink for now, or use a regex
         const refMatch = payInStoreLink.match(/placeorder\/(\d+)/);
         const orderRefId = orderDetails['Reference ID'] || (refMatch ? refMatch[1] : `ORDER-${Date.now()}`);
 
-        await prisma.booking.create({
-            data: {
-                employeeId: employee.id,
-                date: new Date(new Date().setHours(0, 0, 0, 0) + 24 * 60 * 60 * 1000),
-                meal: state.selectedMeal!,
-                food: state.selectedFood!,
-                quantity: 1,
-                total: state.cartTotal || 0,
-                referenceId: orderRefId,
-                status: 'SUCCESS'
-            }
-        });
+        try {
+            await prisma.booking.create({
+                data: {
+                    employeeId: employee.id,
+                    date: new Date(new Date().setHours(0, 0, 0, 0) + 24 * 60 * 60 * 1000),
+                    meal: state.selectedMeal || 'Lunch',
+                    food: state.selectedFood || 'Meal',
+                    quantity: 1,
+                    total: state.cartTotal || 0,
+                    referenceId: orderRefId,
+                    status: 'SUCCESS'
+                }
+            });
+        } catch (dbErr) {
+            console.error(`Failed to record SUCCESS booking in DB for ${employee.name}:`, dbErr);
+        }
 
         await closeUserPage(employee.id);
 
@@ -351,23 +369,29 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
 
     } catch (error: any) {
         console.error(`Order Error for ${employee.name}:`, error);
-        await closeUserPage(employee.id);
+        try {
+            await closeUserPage(employee.id);
+        } catch {}
 
-        await prisma.booking.create({
-            data: {
-                employeeId: employee.id,
-                date: new Date(new Date().setHours(0, 0, 0, 0) + 24 * 60 * 60 * 1000),
-                meal: state.selectedMeal || 'UNKNOWN',
-                food: state.selectedFood || 'UNKNOWN',
-                quantity: 1,
-                total: state.cartTotal || 0,
-                status: 'FAILED'
-            }
-        });
+        try {
+            await prisma.booking.create({
+                data: {
+                    employeeId: employee.id,
+                    date: new Date(new Date().setHours(0, 0, 0, 0) + 24 * 60 * 60 * 1000),
+                    meal: state.selectedMeal || 'UNKNOWN',
+                    food: state.selectedFood || 'UNKNOWN',
+                    quantity: 1,
+                    total: state.cartTotal || 0,
+                    status: 'FAILED'
+                }
+            });
+        } catch (dbErr) {
+            console.error(`Failed to record FAILED booking in DB for ${employee.name}:`, dbErr);
+        }
 
         return {
             success: false,
-            error: error.message
+            error: error?.message || 'An error occurred while placing your order.'
         };
     }
 };

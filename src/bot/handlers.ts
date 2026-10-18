@@ -183,7 +183,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 `*STOP LUNCH* - Turn off Lunch reminder immediately\n` +
                 `*STOP DINNER* - Turn off Dinner reminder immediately\n` +
                 `*STOP ALL* - Turn off All reminders immediately\n` +
-                `*RESET CREDENTIALS* - Erase your saved DineEase username & password\n` +
+                `*RESET CREDENTIALS* - Erase your saved DineEase Employee ID & password\n` +
                 `*HELP* - Show this list of commands`;
             await reply(helpText);
             return;
@@ -197,7 +197,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 await reply(
                     '👋 *Welcome to DineEase Bot!*\n\n' +
                     'To automate your DineEase meal orders, I need your login credentials.\n\n' +
-                    'Please enter your DineEase *Username*:'
+                    'Please enter your DineEase *Employee ID*:'
                 );
                 await updateState(employee.id, { state: BotState.AWAITING_USERNAME });
             } else {
@@ -396,7 +396,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 const username = employee.dineEaseUsername;
 
                 if (!username) {
-                    await reply('⚠️ Username not found. Please reply with *HI* to enter your username first.');
+                    await reply('⚠️ Employee ID not found. Please reply with *HI* to enter your Employee ID first.');
                     await resetState(employee.id);
                     break;
                 }
@@ -408,8 +408,8 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 if (!isValid) {
                     await reply(
                         '❌ *Login Failed!*\n\n' +
-                        'The username or password you entered is incorrect on DineEase.\n\n' +
-                        'Please enter your DineEase *Password* again to retry (or reply with *HI* to re-enter your username):'
+                        'The Employee ID or password you entered is incorrect on DineEase.\n\n' +
+                        'Please enter your DineEase *Password* again to retry (or reply with *HI* to re-enter your Employee ID):'
                     );
                     break;
                 }
@@ -534,24 +534,29 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 if (firstLetter === 'P' || cleanText === 'proceed' || cleanText === 'yes' || cleanText === 'confirm') {
                     await reply('Finalizing your order... Please wait.');
 
-                    const result = await processFinalOrder(employee, state);
+                    try {
+                        const result = await processFinalOrder(employee, state);
 
-                    if (result.success) {
-                        let confirmationMsg = `✅ Order Confirmed!\n\n`;
-                        if (result.orderDetails && Object.keys(result.orderDetails).length > 0) {
-                            for (const [key, val] of Object.entries(result.orderDetails)) {
-                                confirmationMsg += `*${key}*: ${val}\n`;
+                        if (result.success) {
+                            let confirmationMsg = `✅ Order Confirmed!\n\n`;
+                            if (result.orderDetails && Object.keys(result.orderDetails).length > 0) {
+                                for (const [key, val] of Object.entries(result.orderDetails)) {
+                                    confirmationMsg += `*${key}*: ${val}\n`;
+                                }
+                            } else {
+                                confirmationMsg += `*Reference ID*: ${result.referenceId}\n`;
                             }
-                        } else {
-                            confirmationMsg += `*Reference ID*: ${result.referenceId}\n`;
-                        }
-                        const info = bookingInfoCache.get(employee.id);
-                        const dateDisplay = info?.pickUpDate ? `on ${info.pickUpDate}` : "for tomorrow";
-                        confirmationMsg += `\nYour meal has been booked ${dateDisplay}.`;
+                            const info = bookingInfoCache.get(employee.id);
+                            const dateDisplay = info?.pickUpDate ? `on ${info.pickUpDate}` : "for tomorrow";
+                            confirmationMsg += `\nYour meal has been booked ${dateDisplay}.`;
 
-                        await reply(confirmationMsg.trim());
-                    } else {
-                        await reply(`❌ Order Failed.\nReason: ${result.error}\n\nPlease try again later.`);
+                            await reply(confirmationMsg.trim());
+                        } else {
+                            await reply(`❌ Order Failed.\nReason: ${result.error || 'DineEase was unable to process the order'}\n\nPlease try again by replying with "HI".`);
+                        }
+                    } catch (orderErr: any) {
+                        console.error('Final order execution error:', orderErr);
+                        await reply(`❌ Order Failed.\nReason: ${orderErr?.message || 'Error communicating with DineEase'}\n\nPlease try again by replying with "HI".`);
                     }
                     await resetState(employee.id);
                 } else if (firstLetter === 'C' || cleanText === 'cancel' || cleanText === 'no' || cleanText === 'stop') {
