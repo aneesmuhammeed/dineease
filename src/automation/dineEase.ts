@@ -16,17 +16,28 @@ const getCategoryUrl = (meal: string) => {
 class DineEaseSession {
     private jar = new Map<string, string>();
 
+    private resolveUrl(url: string, base: string = DINE_EASE_URL): string {
+        try {
+            return new URL(url, base).href;
+        } catch {
+            return url.startsWith('/') ? `${DINE_EASE_URL}${url}` : `${DINE_EASE_URL}/${url}`;
+        }
+    }
+
     private updateCookies(res: Response) {
-        const setCookieHeaders = res.headers.get('set-cookie');
-        if (setCookieHeaders) {
-            // Very naive cookie parser for simple session cookies
-            const cookies = setCookieHeaders.split(',').map(c => c.split(';')[0].trim());
-            cookies.forEach(c => {
-                const parts = c.split('=');
-                const k = parts.shift();
-                const v = parts.join('=');
+        const getSetCookie = (res.headers as any).getSetCookie;
+        const setCookieHeaders = getSetCookie ? getSetCookie.call(res.headers) : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
+        
+        for (const header of setCookieHeaders) {
+            if (!header) continue;
+            // Parse cookie name and value (ignoring attributes like expires, path)
+            const cookiePart = header.split(';')[0].trim();
+            const eqIdx = cookiePart.indexOf('=');
+            if (eqIdx !== -1) {
+                const k = cookiePart.substring(0, eqIdx).trim();
+                const v = cookiePart.substring(eqIdx + 1).trim();
                 if (k && v) this.jar.set(k, v);
-            });
+            }
         }
     }
 
@@ -34,14 +45,32 @@ class DineEaseSession {
         return Array.from(this.jar.entries()).map(([k, v]) => `${k}=${v}`).join('; ');
     }
 
-    async request(url: string, options: RequestInit = {}) {
-        const headers = new Headers(options.headers || {});
-        headers.set('Cookie', this.getCookieString());
-        
-        const res = await fetch(url, { ...options, headers, redirect: 'manual' });
-        this.updateCookies(res);
-        return res;
+    async request(url: string, options: RequestInit = {}, maxRedirects = 5): Promise<Response> {
+        let currentUrl = this.resolveUrl(url);
+        let redirects = 0;
+
+        while (true) {
+            const headers = new Headers(options.headers || {});
+            headers.set('Cookie', this.getCookieString());
+            
+            const res = await fetch(currentUrl, { ...options, headers, redirect: 'manual' });
+            this.updateCookies(res);
+
+            if (res.status >= 300 && res.status < 400 && redirects < maxRedirects) {
+                const loc = res.headers.get('location');
+                if (loc) {
+                    currentUrl = this.resolveUrl(loc, currentUrl);
+                    redirects++;
+                    if (options.method === 'POST' && (res.status === 302 || res.status === 303)) {
+                        options = { ...options, method: 'GET', body: undefined };
+                    }
+                    continue;
+                }
+            }
+            return res;
+        }
     }
+
 
     async loginWithCredentials(username: string, pass: string) {
         if (!username || !pass) {
@@ -261,7 +290,9 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
         const dashHtml = await dashRes.text();
         const $dash = cheerio.load(dashHtml);
 
-        const payInStoreLink = $dash('#cartModal a.btn-info').attr('href');
+        const payInStoreLink = $dash('#cartModal a[href*="placeorder"]').attr('href') 
+            || $dash('a[href*="placeorder"]').attr('href')
+            || $dash('#cartModal a.btn-info').attr('href');
         
         if (!payInStoreLink) {
             throw new Error('Cart is empty or Pay in Store button not found.');
@@ -269,20 +300,14 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
 
         // Place the order
         const orderRes = await session.request(payInStoreLink);
-        
-        // Follow redirect if 302 to get to success page
-        let finalUrl = orderRes.url;
-        let finalRes = orderRes;
-        if (orderRes.status >= 300 && orderRes.status < 400) {
-            const redirectUrl = orderRes.headers.get('location');
-            if (redirectUrl) {
-                 finalRes = await session.request(redirectUrl);
-                 finalUrl = redirectUrl;
-            }
+        const successHtml = await orderRes.text();
+        const $success = cheerio.load(successHtml);
+
+        const errorAlert = $success('.alert-danger, .error-msg').text().trim();
+        if (errorAlert && !successHtml.includes('Reference ID') && !successHtml.includes('Order Confirmed')) {
+            throw new Error(errorAlert);
         }
 
-        const successHtml = await finalRes.text();
-        const $success = cheerio.load(successHtml);
         
         const orderDetails: Record<string, string> = {};
         $success('.ord-addr-info tbody tr').each((_, tr) => {
