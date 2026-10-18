@@ -174,7 +174,7 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
             return;
         }
 
-        if (text === 'HI' || text === 'HELLO' || text === 'START') {
+        if (text === 'HI' || text === 'HELLO' || text === 'START' || text === 'MENU') {
             await closeUserPage(employee.id);
             await resetState(employee.id);
 
@@ -509,6 +509,9 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 break;
 
             default:
+                if (state.state === BotState.IDLE) {
+                    await reply('👋 Welcome to DineEase Bot!\n\nReply with *HI* or *MENU* to begin ordering, *SETTIME* to configure daily meal reminders, or *HELP* for options.');
+                }
                 break;
         }
     } catch (error) {
