@@ -3,11 +3,11 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 async function migrate() {
-    const sourceUrl = process.env.SOURCE_DB_URL || process.env.DATABASE_URL;
-    const targetUrl = process.env.TARGET_DB_URL || process.env.SUPABASE_DATABASE_URL;
+    const sourceUrl = process.env.SOURCE_DB_URL;
+    const targetUrl = process.env.TARGET_DB_URL || process.env.DATABASE_URL;
 
     if (!sourceUrl || !targetUrl) {
-        console.error('Please provide both SOURCE_DB_URL (Neon) and TARGET_DB_URL (Supabase) in environment.');
+        console.error('Please provide SOURCE_DB_URL (Neon) and TARGET_DB_URL/DATABASE_URL (Supabase) in environment.');
         process.exit(1);
     }
 
