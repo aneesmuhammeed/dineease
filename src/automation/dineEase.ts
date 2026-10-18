@@ -228,6 +228,66 @@ export const scrapeAvailableFood = async (employee: Employee, selectedMeal: stri
     }
 };
 
+export const scrapeSpecials = async (employee: Employee): Promise<any[]> => {
+    try {
+        const session = await getOrCreateSession(employee);
+        const url = `${DINE_EASE_URL}/order?category=2&subcategory=39`;
+        const res = await session.request(url);
+        const html = await res.text();
+        const $ = cheerio.load(html);
+
+        const specialsOptions: any[] = [];
+        $('li.item').each((i, el) => {
+            const name = $(el).find('.item-name').text().trim();
+            const desc = $(el).find('p').first().text().trim();
+            const price = $(el).find('.item-price').text().trim();
+            const addLink = $(el).find('.add-btn').attr('href');
+
+            if (name && addLink) {
+                specialsOptions.push({ name, desc, price, addLink });
+            }
+        });
+
+        return specialsOptions;
+    } catch (error) {
+        console.error(`Scrape Specials Error for ${employee.name}:`, error);
+        return [];
+    }
+};
+
+export const addSpecialToPlateAndVerify = async (employee: Employee, special: { name: string, addLink?: string }) => {
+    try {
+        const session = await getOrCreateSession(employee);
+        let targetAddLink = special.addLink;
+
+        if (!targetAddLink) {
+            const url = `${DINE_EASE_URL}/order?category=2&subcategory=39`;
+            const res = await session.request(url);
+            const html = await res.text();
+            const $ = cheerio.load(html);
+
+            $('li.item').each((i, el) => {
+                const name = $(el).find('.item-name').text().trim();
+                if (name === special.name) {
+                    targetAddLink = $(el).find('.add-btn').attr('href') || '';
+                }
+            });
+        }
+
+        if (!targetAddLink) throw new Error('Selected special is no longer available on the menu.');
+
+        const addRes = await session.request(targetAddLink);
+        if (addRes.status >= 400) {
+            throw new Error(`Failed to add special to plate (Status: ${addRes.status}).`);
+        }
+
+        return { success: true };
+    } catch (error: any) {
+        console.error(`Add Special to Plate Error for ${employee.name}:`, error);
+        return { success: false, error: error.message };
+    }
+};
+
 export const addToPlateAndVerify = async (employee: Employee, state: ConversationState & { selectedFoodAddLink?: string }) => {
     try {
         const session = await getOrCreateSession(employee);
@@ -299,15 +359,21 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
         // If cart is empty (e.g. session restart, worker spin-down, or dropped cookie), auto re-add to plate
         if (!payInStoreLink && state.selectedFood && state.selectedMeal) {
             console.log(`Cart was empty for ${employee.name}. Automatically re-adding ${state.selectedFood} to plate...`);
-            const reAdd = await addToPlateAndVerify(employee, state);
-            if (reAdd.success) {
-                const retryDash = await session.request(DINE_EASE_URL);
-                const retryHtml = await retryDash.text();
-                const $retryDash = cheerio.load(retryHtml);
-                payInStoreLink = $retryDash('#cartModal a[href*="placeorder"]').attr('href') 
-                    || $retryDash('a[href*="placeorder"]').attr('href')
-                    || $retryDash('#cartModal a.btn-info').attr('href');
+            if (state.selectedFood.includes(' + ')) {
+                const parts = state.selectedFood.split(' + ');
+                const lunchName = parts[0]?.trim();
+                const specialName = parts[1]?.trim();
+                if (lunchName) await addToPlateAndVerify(employee, { ...state, selectedFood: lunchName });
+                if (specialName) await addSpecialToPlateAndVerify(employee, { name: specialName });
+            } else {
+                await addToPlateAndVerify(employee, state);
             }
+            const retryDash = await session.request(DINE_EASE_URL);
+            const retryHtml = await retryDash.text();
+            const $retryDash = cheerio.load(retryHtml);
+            payInStoreLink = $retryDash('#cartModal a[href*="placeorder"]').attr('href') 
+                || $retryDash('a[href*="placeorder"]').attr('href')
+                || $retryDash('#cartModal a.btn-info').attr('href');
         }
 
         if (!payInStoreLink) {

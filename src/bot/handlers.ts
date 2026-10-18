@@ -1,10 +1,12 @@
 import { proto } from '@whiskeysockets/baileys';
 import { getOrCreateState, updateState, resetState, BotState } from './stateMachine';
-import { scrapeAvailableFood, addToPlateAndVerify, processFinalOrder, closeUserPage, verifyAndSaveSession } from '../automation/dineEase';
+import { scrapeAvailableFood, scrapeSpecials, addSpecialToPlateAndVerify, addToPlateAndVerify, processFinalOrder, closeUserPage, verifyAndSaveSession } from '../automation/dineEase';
 import prisma from '../db/prisma';
 import { whatsappSocket } from './client';
 
 export const pendingOptionsCache = new Map<number, any[]>();
+export const pendingSpecialsCache = new Map<number, any[]>();
+export const selectedLunchCache = new Map<number, any>();
 export const bookingInfoCache = new Map<number, any>();
 export const pollKeyCache = new Map<number, any>();
 
@@ -452,7 +454,28 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
 
                     await updateState(employee.id, { state: BotState.MEAL_SELECTED, selectedMeal });
 
-                    const { foodOptions, bookingInfo } = await scrapeAvailableFood(employee, selectedMeal);
+                    let foodOptions: any[] = [];
+                    let bookingInfo: any = null;
+
+                    if (selectedMeal === 'Lunch') {
+                        const [foodResult, specials] = await Promise.all([
+                            scrapeAvailableFood(employee, selectedMeal),
+                            scrapeSpecials(employee)
+                        ]);
+                        foodOptions = foodResult.foodOptions;
+                        bookingInfo = foodResult.bookingInfo;
+
+                        if (specials && specials.length > 0) {
+                            pendingSpecialsCache.set(employee.id, specials);
+                        } else {
+                            pendingSpecialsCache.delete(employee.id);
+                        }
+                    } else {
+                        const res = await scrapeAvailableFood(employee, selectedMeal);
+                        foodOptions = res.foodOptions;
+                        bookingInfo = res.bookingInfo;
+                        pendingSpecialsCache.delete(employee.id);
+                    }
 
                     if (!foodOptions || foodOptions.length === 0) {
                         await reply(`Sorry, no food options found for ${selectedMeal}.`);
@@ -505,10 +528,11 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     }
 
                     const selectedFood = options[selectedIdx];
+                    const foodPrice = parseFloat(selectedFood.price.replace(/[^0-9.]/g, '')) || 0;
 
                     await reply(`Adding *${selectedFood.name}* to the plate... Please wait.`);
 
-                    await updateState(employee.id, { selectedFood: selectedFood.name, cartTotal: parseFloat(selectedFood.price.replace(/[^0-9.]/g, '')) || 0 });
+                    await updateState(employee.id, { selectedFood: selectedFood.name, cartTotal: foodPrice });
 
                     const result = await addToPlateAndVerify(employee, { ...state, selectedFood: selectedFood.name });
 
@@ -516,6 +540,55 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                         await reply(`Failed to add ${selectedFood.name} to plate: ${result.error}\n\nPlease try again later.`);
                         await resetState(employee.id);
                         return;
+                    }
+
+                    if (state.selectedMeal === 'Lunch') {
+                        const specials = pendingSpecialsCache.get(employee.id) || [];
+                        if (specials.length > 0) {
+                            selectedLunchCache.set(employee.id, selectedFood);
+                            await updateState(employee.id, { state: BotState.SPECIAL_SELECTION_PENDING });
+
+                            let msg = `✅ Added: *${selectedFood.name}*\n\n` +
+                                      `⭐ Would you like to add a Special to your lunch?\n\n`;
+                            specials.forEach((item: any, idx: number) => {
+                                const letter = String.fromCharCode(65 + idx);
+                                msg += `${letter}. *${item.name}* - ${item.price}\n`;
+                            });
+                            msg += `\nReply with the letter (A, B, C...) to add, or reply *N* / *SKIP* for lunch directly book it.`;
+                            await reply(msg);
+                            return;
+                        } else {
+                            // No specials available today - directly book lunch per user instructions!
+                            await reply('Finalizing your lunch order... Please wait.');
+                            try {
+                                const orderResult = await processFinalOrder(employee, {
+                                    ...state,
+                                    selectedFood: selectedFood.name,
+                                    cartTotal: foodPrice
+                                });
+                                if (orderResult.success) {
+                                    let confirmationMsg = `✅ Order Confirmed!\n\n`;
+                                    if (orderResult.orderDetails && Object.keys(orderResult.orderDetails).length > 0) {
+                                        for (const [key, val] of Object.entries(orderResult.orderDetails)) {
+                                            confirmationMsg += `*${key}*: ${val}\n`;
+                                        }
+                                    } else {
+                                        confirmationMsg += `*Reference ID*: ${orderResult.referenceId}\n`;
+                                    }
+                                    const info = bookingInfoCache.get(employee.id);
+                                    const dateDisplay = info?.pickUpDate ? `on ${info.pickUpDate}` : "for tomorrow";
+                                    confirmationMsg += `\nYour lunch has been booked ${dateDisplay}.`;
+                                    await reply(confirmationMsg.trim());
+                                } else {
+                                    await reply(`❌ Order Failed.\nReason: ${orderResult.error || 'DineEase was unable to process the order'}\n\nPlease try again by replying with "HI".`);
+                                }
+                            } catch (orderErr: any) {
+                                console.error('Final order execution error:', orderErr);
+                                await reply(`❌ Order Failed.\nReason: ${orderErr?.message || 'Error communicating with DineEase'}\n\nPlease try again by replying with "HI".`);
+                            }
+                            await resetState(employee.id);
+                            return;
+                        }
                     }
 
                     await updateState(employee.id, { state: BotState.FIRST_CONFIRMATION_PENDING });
@@ -527,6 +600,108 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                     await reply(reviewMsg);
                 } else {
                     await reply('Please reply with a single letter (e.g., A, B, C) corresponding to your food choice.');
+                }
+                break;
+
+            case BotState.SPECIAL_SELECTION_PENDING:
+                const isSkip = firstLetter === 'N' || ['skip', 'no', 'none', 'lunch', 'lunchonly', 'skipit', 'direct', 'book'].includes(cleanText);
+
+                if (isSkip) {
+                    await reply('Finalizing your lunch order... Please wait.');
+                    try {
+                        const orderResult = await processFinalOrder(employee, state);
+                        if (orderResult.success) {
+                            let confirmationMsg = `✅ Order Confirmed!\n\n`;
+                            if (orderResult.orderDetails && Object.keys(orderResult.orderDetails).length > 0) {
+                                for (const [key, val] of Object.entries(orderResult.orderDetails)) {
+                                    confirmationMsg += `*${key}*: ${val}\n`;
+                                }
+                            } else {
+                                confirmationMsg += `*Reference ID*: ${orderResult.referenceId}\n`;
+                            }
+                            const info = bookingInfoCache.get(employee.id);
+                            const dateDisplay = info?.pickUpDate ? `on ${info.pickUpDate}` : "for tomorrow";
+                            confirmationMsg += `\nYour lunch has been booked ${dateDisplay}.`;
+                            await reply(confirmationMsg.trim());
+                        } else {
+                            await reply(`❌ Order Failed.\nReason: ${orderResult.error || 'DineEase was unable to process the order'}\n\nPlease try again by replying with "HI".`);
+                        }
+                    } catch (orderErr: any) {
+                        console.error('Final order execution error:', orderErr);
+                        await reply(`❌ Order Failed.\nReason: ${orderErr?.message || 'Error communicating with DineEase'}\n\nPlease try again by replying with "HI".`);
+                    }
+                    selectedLunchCache.delete(employee.id);
+                    pendingSpecialsCache.delete(employee.id);
+                    await resetState(employee.id);
+                    return;
+                }
+
+                if (cleanText === 'c' || cleanText === 'cancel' || cleanText === 'stop') {
+                    await closeUserPage(employee.id);
+                    await reply('Order cancelled. Reply with "HI" to start again.');
+                    selectedLunchCache.delete(employee.id);
+                    pendingSpecialsCache.delete(employee.id);
+                    await resetState(employee.id);
+                    return;
+                }
+
+                const isSpecialLetter = cleanText.length === 1 && cleanText >= 'a' && cleanText <= 'z';
+                const isSpecialDigit = /^[1-9]\d*$/.test(cleanText);
+
+                if (isSpecialLetter || isSpecialDigit) {
+                    const specials = pendingSpecialsCache.get(employee.id);
+                    if (!specials || specials.length === 0) {
+                        await reply('Specials session expired. Please start over by sending "HI".');
+                        await resetState(employee.id);
+                        return;
+                    }
+
+                    const selectedIdx = isSpecialLetter
+                        ? cleanText.charCodeAt(0) - 97
+                        : parseInt(cleanText, 10) - 1;
+
+                    if (selectedIdx < 0 || selectedIdx >= specials.length) {
+                        await reply(`Invalid choice. Please reply with a letter between A and ${String.fromCharCode(64 + specials.length)}, or reply N to skip.`);
+                        return;
+                    }
+
+                    const selectedSpecial = specials[selectedIdx];
+                    await reply(`Adding *${selectedSpecial.name}* to your plate... Please wait.`);
+
+                    const specialResult = await addSpecialToPlateAndVerify(employee, selectedSpecial);
+                    if (!specialResult.success) {
+                        await reply(`⚠️ Could not add ${selectedSpecial.name} to plate: ${specialResult.error}\n\nPlease try again or reply N to skip.`);
+                        return;
+                    }
+
+                    const lunchDish = selectedLunchCache.get(employee.id) || { name: state.selectedFood || 'Lunch', price: '₹0' };
+                    const lunchPrice = parseFloat(lunchDish.price?.replace(/[^0-9.]/g, '') || '0') || 0;
+                    const specialPrice = parseFloat(selectedSpecial.price?.replace(/[^0-9.]/g, '') || '0') || 0;
+                    const combinedTotal = lunchPrice + specialPrice;
+
+                    const combinedFoodName = `${lunchDish.name} + ${selectedSpecial.name}`;
+
+                    await updateState(employee.id, {
+                        state: BotState.FIRST_CONFIRMATION_PENDING,
+                        selectedFood: combinedFoodName,
+                        cartTotal: combinedTotal
+                    });
+
+                    const info = bookingInfoCache.get(employee.id);
+                    const dateDisplay = info?.pickUpDate ? info.pickUpDate : "Tomorrow";
+
+                    const reviewMsg = `⚠️ REVIEW YOUR COMBO ORDER\n\n` +
+                        `Date: ${dateDisplay}\n` +
+                        `• Lunch: ${lunchDish.name} (${lunchDish.price || '₹0'})\n` +
+                        `• Special: ${selectedSpecial.name} (${selectedSpecial.price})\n` +
+                        `Total: ₹${combinedTotal}\n\n` +
+                        `Are you sure you want to proceed?\n\n` +
+                        `Reply:\n` +
+                        `P - PROCEED\nor\n` +
+                        `C - CANCEL`;
+                    await reply(reviewMsg);
+                } else {
+                    await reply('Please reply with the letter corresponding to your Special, or reply *N* / *SKIP* for lunch directly book it.');
                 }
                 break;
 
@@ -545,6 +720,12 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                                 }
                             } else {
                                 confirmationMsg += `*Reference ID*: ${result.referenceId}\n`;
+                                if (state.selectedFood) {
+                                    confirmationMsg += `*Item*: ${state.selectedFood}\n`;
+                                }
+                                if (state.cartTotal !== null && state.cartTotal !== undefined) {
+                                    confirmationMsg += `*Total*: ₹${state.cartTotal}\n`;
+                                }
                             }
                             const info = bookingInfoCache.get(employee.id);
                             const dateDisplay = info?.pickUpDate ? `on ${info.pickUpDate}` : "for tomorrow";
@@ -558,10 +739,14 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                         console.error('Final order execution error:', orderErr);
                         await reply(`❌ Order Failed.\nReason: ${orderErr?.message || 'Error communicating with DineEase'}\n\nPlease try again by replying with "HI".`);
                     }
+                    selectedLunchCache.delete(employee.id);
+                    pendingSpecialsCache.delete(employee.id);
                     await resetState(employee.id);
                 } else if (firstLetter === 'C' || cleanText === 'cancel' || cleanText === 'no' || cleanText === 'stop') {
                     await closeUserPage(employee.id);
                     await reply('Order cancelled. Reply with "HI" to start again.');
+                    selectedLunchCache.delete(employee.id);
+                    pendingSpecialsCache.delete(employee.id);
                     await resetState(employee.id);
                 } else {
                     await reply('Please reply with P to confirm your order, or C to cancel.');
