@@ -8,6 +8,12 @@
 
 - [✨ Features](#-features)
 - [🏗️ Architecture & Tech Stack](#️-architecture--tech-stack)
+- [🔄 End-to-End System Workflow & Architecture](#-end-to-end-system-workflow--architecture)
+  - [1. High-Level Concept](#1-high-level-concept)
+  - [2. Database Schema Blueprint](#2-database-schema-blueprint)
+  - [3. End-to-End User Workflows](#3-end-to-end-user-workflows)
+  - [4. DineEase HTTP Automation Engine](#4-dineease-http-automation-engine)
+  - [5. Project Directory Map](#5-project-directory-map)
 - [📋 Prerequisites](#-prerequisites)
 - [🚀 Quick Start & Installation](#-quick-start--installation)
 - [📱 Linking Your WhatsApp Account](#-linking-your-whatsapp-account)
@@ -36,14 +42,234 @@
 
 ## 🏗️ Architecture & Tech Stack
 
-| Layer | Technology | Purpose |
-| :--- | :--- | :--- |
-| **Language** | [TypeScript](https://www.typescriptlang.org/) / Node.js 18+ | Type-safe backend application logic |
-| **WhatsApp Client** | [@whiskeysockets/baileys](https://github.com/WhiskeySockets/Baileys) | WhatsApp Multi-Device Web API socket |
-| **Database & ORM** | [Prisma](https://www.prisma.io/) + [PostgreSQL](https://www.postgresql.org/) (Supabase) | Stores employee data, states, auth sessions & bookings |
-| **DineEase Automation** | [Cheerio](https://cheerio.js.org/) + Native `fetch` | Session cookies, menu scraping, plate adding & checkout |
-| **Scheduler** | [node-cron](https://github.com/node-cron/node-cron) | Minute-by-minute reminders and 10-minute order timeout sweeper |
-| **Web Server** | [Express](https://expressjs.com/) | Web dashboard, health checks, and browser QR scanner |
+| Layer | Technology | File Reference | Purpose |
+| :--- | :--- | :--- | :--- |
+| **Language** | [TypeScript](https://www.typescriptlang.org/) / Node.js 18+ | [`package.json`](file:///c:/Users/anees/WhtsappBot/package.json) | Type-safe backend application logic |
+| **WhatsApp Client** | [@whiskeysockets/baileys](https://github.com/WhiskeySockets/Baileys) | [`src/bot/client.ts`](file:///c:/Users/anees/WhtsappBot/src/bot/client.ts) | WhatsApp Multi-Device Web API socket |
+| **Database & ORM** | [Prisma](https://www.prisma.io/) + [PostgreSQL](https://www.postgresql.org/) (Supabase) | [`prisma/schema.prisma`](file:///c:/Users/anees/WhtsappBot/prisma/schema.prisma) | Stores employee data, states, auth sessions & bookings |
+| **DineEase Automation** | [Cheerio](https://cheerio.js.org/) + Native `fetch` | [`src/automation/dineEase.ts`](file:///c:/Users/anees/WhtsappBot/src/automation/dineEase.ts) | Session cookies, menu scraping, plate adding & checkout |
+| **Scheduler** | [node-cron](https://github.com/node-cron/node-cron) | [`src/scheduler/daily.ts`](file:///c:/Users/anees/WhtsappBot/src/scheduler/daily.ts) | Minute-by-minute reminders and 10-minute order timeout sweeper |
+| **Web Server** | [Express](https://expressjs.com/) | [`src/index.ts`](file:///c:/Users/anees/WhtsappBot/src/index.ts) | Web dashboard, health checks, and browser QR scanner |
+
+---
+
+## 🔄 End-to-End System Workflow & Architecture
+
+### 1. High-Level Concept
+
+```
+  ┌────────────────┐         ┌────────────────────────┐         ┌─────────────────────┐
+  │                │ WhatsApp│  WhatsApp Bot Engine   │  HTTP   │   DineEase Portal   │
+  │    Employee    │◄───────►│ (Baileys + State Mach) │◄───────►│  (dineeas.com/login)│
+  │ (WhatsApp App) │ Messages│                        │ Cheerio │                     │
+  └────────────────┘         └───────────┬────────────┘         └─────────────────────┘
+                                         │
+                                         ▼
+                             ┌────────────────────────┐
+                             │  PostgreSQL (Supabase) │
+                             │  via Prisma ORM        │
+                             └────────────────────────┘
+```
+
+The system automates employee daily food ordering on the [DineEase](https://dineeas.com) cafeteria portal directly via WhatsApp.
+Instead of running heavy headless browsers like Puppeteer or Selenium (which consume 500MB+ RAM and crash on small servers), this bot uses **direct HTTP requests with Cheerio HTML scraping** and session cookies. It runs ultra-fast with minimal RAM on Render.
+
+---
+
+### 2. Database Schema Blueprint
+
+```mermaid
+erDiagram
+    Employee ||--|| ConversationState : "has one"
+    Employee ||--o{ Booking : "places many"
+    
+    Employee {
+        int id PK
+        string name
+        string whatsappNumber UK
+        string dineEaseUsername
+        string dineEasePassword
+        string lunchReminderTime
+        string dinnerReminderTime
+    }
+    
+    ConversationState {
+        int id PK
+        int employeeId FK
+        string state
+        string selectedMeal
+        string selectedFood
+        float cartTotal
+        datetime lastUpdatedAt
+    }
+    
+    Booking {
+        int id PK
+        int employeeId FK
+        datetime date
+        string meal
+        string food
+        int quantity
+        float total
+        string referenceId
+        string status
+    }
+
+    BaileysAuth {
+        string id PK
+        string data
+    }
+```
+
+- **`Employee`**: Holds user identity, encrypted credentials, and reminder preferences.
+- **`ConversationState`**: Stores the employee's current state (e.g., `FOOD_SELECTION_PENDING`) so multi-turn chats know what the user is replying to.
+- **`Booking`**: Full audit log of all successful or failed orders with DineEase Reference IDs.
+- **`BaileysAuth`**: WhatsApp connection session stored in PostgreSQL so server restarts don't require scanning QR codes again.
+
+---
+
+### 3. End-to-End User Workflows
+
+#### Flow A: First-Time User Onboarding & Login
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Employee (WhatsApp)
+    participant Bot as Handlers (handlers.ts)
+    participant DB as Prisma / Postgres
+    participant Web as DineEase (dineEase.ts)
+
+    User->>Bot: "HI" / "START"
+    Bot->>DB: Check Employee record
+    alt Credentials missing
+        Bot-->>User: "Welcome! Enter your DineEase Username:"
+        User->>Bot: "T10602"
+        Bot->>DB: Save username -> State: AWAITING_PASSWORD
+        Bot-->>User: "Enter your DineEase Password:"
+        User->>Bot: "SecretPass@123"
+        Bot->>Web: verifyAndSaveSession()
+        Web-->>Bot: Login verified
+        Bot->>DB: Save password -> State: IDLE
+        Bot-->>User: "✅ Credentials verified! Ready to order."
+    end
+```
+
+---
+
+#### Flow B: Ordering Food (With Lunch + Specials Combo)
+
+This is the primary flow implemented across [`handlers.ts`](file:///c:/Users/anees/WhtsappBot/src/bot/handlers.ts) and [`dineEase.ts`](file:///c:/Users/anees/WhtsappBot/src/automation/dineEase.ts):
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Employee
+    participant Bot as Bot Engine
+    participant DE as DineEase Portal
+
+    User->>Bot: "HI" / "MENU"
+    Bot-->>User: 🍱 Choose meal: A. Breakfast | B. Lunch | C. Dinner
+    
+    User->>Bot: "B" (Lunch)
+    Bot->>DE: scrapeAvailableFood(Lunch) + scrapeSpecials()
+    DE-->>Bot: Returns dishes + cutoff time + live specials
+    Bot-->>User: 🍛 Lunch Options: A. Veg Lunch - Red Rice (₹0) | B. White Rice (₹0)...
+    
+    User->>Bot: "A"
+    Bot->>DE: addToPlateAndVerify(Lunch item)
+    DE-->>Bot: Item added to DineEase cart
+    
+    alt Specials available on DineEase
+        Bot-->>User: ⭐ Would you like to add a Special?<br/>A. Chicken Biryani (₹80)<br/>Reply letter or N / SKIP
+        alt User picks Special "A"
+            User->>Bot: "A"
+            Bot->>DE: addSpecialToPlateAndVerify(Chicken Biryani)
+            Bot-->>User: ⚠️ REVIEW COMBO ORDER<br/>• Lunch: Veg Red Rice (₹0)<br/>• Special: Chicken Biryani (₹80)<br/>Total: ₹80<br/>P - PROCEED | C - CANCEL
+        else User Skips Special
+            User->>Bot: "N"
+            Bot-->>User: ⚠️ REVIEW ORDER<br/>Lunch: Veg Red Rice<br/>Total: ₹0<br/>P - PROCEED | C - CANCEL
+        end
+    end
+    
+    User->>Bot: "P" (Proceed)
+    Bot->>DE: processFinalOrder() -> Clicks "Pay in Store"
+    DE-->>Bot: Order confirmed with Reference ID: 2862382756
+    Bot-->>User: ✅ Order Confirmed!<br/>Reference ID: 2862382756<br/>Meal booked for tomorrow.
+```
+
+---
+
+#### Flow C: Smart Daily Reminders & Background Automation
+
+The bot proactively reminds users so they never miss lunch/dinner order deadlines.
+
+1. **Every Minute Cron ([`daily.ts`](file:///c:/Users/anees/WhtsappBot/src/scheduler/daily.ts))**:
+   - `node-cron` fires every 60 seconds (`* * * * *`).
+   - Checks if current time (HH:MM in Asia/Kolkata) matches any employee's `lunchReminderTime` or `dinnerReminderTime`.
+2. **Duplicate Prevention**:
+   - Before messaging, it queries both the local database and the DineEase portal (`hasOrderedMealOnWebsite`).
+   - If the employee has **already booked**, it skips them silently (no spam).
+3. **Interactive WhatsApp Poll**:
+   - If not yet booked, it sends a WhatsApp Poll:
+     - *“⏰ It's time to book your Lunch!”*
+     - Options: `Yes, order lunch` | `No, skip today`
+   - Voting `Yes` automatically triggers the menu display and initiates the ordering session.
+
+---
+
+#### Flow D: Session Inactivity Sweeper ([`timeouts.ts`](file:///c:/Users/anees/WhtsappBot/src/bot/timeouts.ts))
+
+To avoid users being permanently stuck in states like `FOOD_SELECTION_PENDING` if they abandon a chat:
+- A sweeper runs every 60 seconds.
+- Any active conversation inactive for more than **10 minutes** is automatically cleared back to `IDLE`.
+- Sends: *“⏳ Your order session timed out. Reply with HI to start over.”*
+
+---
+
+### 4. DineEase HTTP Automation Engine ([dineEase.ts`](file:///c:/Users/anees/WhtsappBot/src/automation/dineEase.ts))
+
+The entire automation uses **HTTP session cookies** without opening a browser window:
+
+1. **Login Session**:
+   - Sends a POST request to `https://dineeas.com/login` with employee username and password.
+   - Extracts the `Set-Cookie` header (`ci_session`) and saves it in an in-memory session cache.
+2. **HTML Parsing with Cheerio**:
+   - Loads category pages: `https://dineeas.com/order?category=2`
+   - Uses CSS selectors to extract:
+     - Cutoff time countdown timer (`#countdown`).
+     - Food items, descriptions, prices, and the direct `add-to-plate` URL links.
+3. **Cart Checkout**:
+   - Fetches the cart modal `#cartModal`.
+   - Locates the checkout link: `a[href*="placeorder"]` (Pay in Store).
+   - Hits the URL to finalize the booking without credit card steps.
+   - Parses the resulting HTML page for `.ord-addr-info` and the `Reference ID`.
+4. **Auto-Cart Recovery**:
+   - If a worker restarts mid-checkout or a cookie expires, the bot detects an empty cart, re-adds the lunch and special items to the plate automatically, and retries checkout seamlessly.
+
+---
+
+### 5. Project Directory Map
+
+```
+c:\Users\anees\WhtsappBot\
+├── prisma/
+│   └── schema.prisma         # PostgreSQL schema (Employee, Booking, State, BaileysAuth)
+├── src/
+│   ├── index.ts              # Server startup, Express endpoints (/qr, /status), KeepAlive
+│   ├── bot/
+│   │   ├── client.ts         # WhatsApp Baileys socket, QR generation & DB session
+│   │   ├── handlers.ts       # Central message router & conversational state machine
+│   │   ├── stateMachine.ts   # Bot state transitions & DB updates
+│   │   ├── timeouts.ts       # 10-minute inactivity session sweeper
+│   │   └── prismaAuth.ts     # Baileys WhatsApp credentials stored in Prisma
+│   ├── automation/
+│   │   └── dineEase.ts       # Direct HTTP scraper, cart manager & checkout logic
+│   └── scheduler/
+│       └── daily.ts          # node-cron minute-by-minute reminder engine
+├── package.json              # Dependencies and build scripts
+└── tsconfig.json             # TypeScript compiler settings
+```
 
 ---
 
