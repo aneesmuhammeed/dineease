@@ -579,6 +579,8 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                                     const dateDisplay = info?.pickUpDate ? `on ${info.pickUpDate}` : "for tomorrow";
                                     confirmationMsg += `\nYour lunch has been booked ${dateDisplay}.`;
                                     await reply(confirmationMsg.trim());
+                                } else if ((orderResult as any).isAlreadyBooked) {
+                                    await reply(`ℹ️ *Booking Already Exists*\n\n${orderResult.error}\n\nReply with *HI* to order a different meal or manage reminders.`);
                                 } else {
                                     await reply(`❌ Order Failed.\nReason: ${orderResult.error || 'DineEase was unable to process the order'}\n\nPlease try again by replying with "HI".`);
                                 }
@@ -623,6 +625,8 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                             const dateDisplay = info?.pickUpDate ? `on ${info.pickUpDate}` : "for tomorrow";
                             confirmationMsg += `\nYour lunch has been booked ${dateDisplay}.`;
                             await reply(confirmationMsg.trim());
+                        } else if ((orderResult as any).isAlreadyBooked) {
+                            await reply(`ℹ️ *Booking Already Exists*\n\n${orderResult.error}\n\nReply with *HI* to order a different meal or manage reminders.`);
                         } else {
                             await reply(`❌ Order Failed.\nReason: ${orderResult.error || 'DineEase was unable to process the order'}\n\nPlease try again by replying with "HI".`);
                         }
@@ -732,6 +736,8 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                             confirmationMsg += `\nYour meal has been booked ${dateDisplay}.`;
 
                             await reply(confirmationMsg.trim());
+                        } else if ((result as any).isAlreadyBooked) {
+                            await reply(`ℹ️ *Booking Already Exists*\n\n${result.error}\n\nReply with *HI* to order a different meal or manage reminders.`);
                         } else {
                             await reply(`❌ Order Failed.\nReason: ${result.error || 'DineEase was unable to process the order'}\n\nPlease try again by replying with "HI".`);
                         }
@@ -764,11 +770,16 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
                 break;
         }
 
-    } catch (error) {
+    } catch (error: any) {
         console.error('Error handling message:', error);
-        await reply('⚠️ An unexpected error occurred. The process has been stopped.');
+        const reasonText = error?.message ? `\nReason: ${error.message}` : '';
+        await reply(`⚠️ An unexpected error occurred.${reasonText}\n\nThe process has been stopped. Reply with *HI* to try again.`);
         if (employeeId) {
-            await resetState(employeeId);
+            try {
+                await resetState(employeeId);
+            } catch (resetErr) {
+                console.error('Error resetting state on error:', resetErr);
+            }
         }
     }
 };

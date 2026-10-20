@@ -344,7 +344,14 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
                 }
             });
 
-            if (existingBooking) throw new Error('A booking for this meal already exists.');
+            if (existingBooking) {
+                await closeUserPage(employee.id);
+                return {
+                    success: false,
+                    isAlreadyBooked: true,
+                    error: `You already have a confirmed booking for ${state.selectedMeal} tomorrow (*${existingBooking.food}* - Ref: ${existingBooking.referenceId || 'Confirmed'}).\n\nNo need to order again!`
+                };
+            }
         }
 
         // Fetch dashboard to get Pay In Store Link
@@ -377,7 +384,7 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
         }
 
         if (!payInStoreLink) {
-            throw new Error('Cart is empty or Pay in Store button not found.');
+            throw new Error('DineEase cart is empty or the ordering window has closed. Please check if orders for tomorrow are still being accepted.');
         }
 
         // Place the order
@@ -387,7 +394,7 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
 
         const errorAlert = $success('.alert-danger, .error-msg').text().trim();
         if (errorAlert && !successHtml.includes('Reference ID') && !successHtml.includes('Order Confirmed')) {
-            throw new Error(errorAlert);
+            throw new Error(`DineEase message: ${errorAlert}`);
         }
 
         
