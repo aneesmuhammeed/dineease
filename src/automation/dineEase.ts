@@ -128,8 +128,16 @@ class DineEaseSession {
             body: params.toString()
         });
 
-        // Verify next screen content (e.g. Dashboard with Logout, Your Plate, Order cutoff)
-        const loc = res.headers.get('location') || '/';
+        // A successful login on DineEase returns a 302/303 redirect.
+        // If it didn't redirect, the credentials are invalid — fail fast without extra requests.
+        const isRedirect = (res.status === 302 || res.status === 303);
+        const loc = res.headers.get('location');
+
+        if (!isRedirect || !loc) {
+            throw new Error(`Login failed (Status: ${res.status}). No redirect after login — credentials are likely invalid.`);
+        }
+
+        // Follow the redirect and verify the dashboard content
         const targetUrl = loc.startsWith('http') ? loc : `${DINE_EASE_URL}${loc}`;
         const nextScreenRes = await this.request(targetUrl);
         const nextHtml = await nextScreenRes.text();
@@ -141,11 +149,8 @@ class DineEaseSession {
             nextHtml.includes('Order pick up date') ||
             nextHtml.includes('Order your food before');
 
-        const isRedirect = (res.status === 302 || res.status === 303);
-
-        // If no next screen content is present and it didn't redirect, credentials are invalid
-        if (!hasNextScreenContent && !isRedirect) {
-            throw new Error(`Login failed (Status: ${res.status}). Next screen content not found.`);
+        if (!hasNextScreenContent) {
+            throw new Error(`Login failed (Status: ${res.status}). Dashboard content not found after redirect.`);
         }
     }
 
