@@ -37,10 +37,33 @@ export const isGreetingMessage = (cleanText: string, raw: string): boolean => {
     return /^(h+[i|y]+|h+e+y+|h+e+l+o+|h+l+o+|h+a+i+|hola|yo|start|menu|order|restart)\b/i.test(raw.trim());
 };
 
+const userMessageQueues = new Map<string, Promise<void>>();
+
 export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
     const from = msg.key?.remoteJid;
     if (!from) return;
 
+    // Ignore groups and broadcasts early
+    if (from.endsWith('@g.us') || from === 'status@broadcast') return;
+
+    // Sequence messages per user so fast successive messages do not race or corrupt state
+    const previousTask = userMessageQueues.get(from) || Promise.resolve();
+    const currentTask = previousTask
+        .then(() => processUserMessage(msg, from))
+        .catch((err) => {
+            console.error(`[MessageQueue] Error processing message for ${from}:`, err);
+        })
+        .finally(() => {
+            if (userMessageQueues.get(from) === currentTask) {
+                userMessageQueues.delete(from);
+            }
+        });
+
+    userMessageQueues.set(from, currentTask);
+    await currentTask;
+};
+
+const processUserMessage = async (msg: proto.IWebMessageInfo, from: string) => {
     const getBody = (message: any): string => {
         if (!message) return '';
         return message.conversation ||
@@ -53,8 +76,8 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
 
     console.log(`\n[DEBUG] Received message: "${body}" from: ${from}`);
 
-    // Ignore groups, broadcasts, and empty messages
-    if (from.endsWith('@g.us') || from === 'status@broadcast' || !body) return;
+    // Ignore empty messages
+    if (!body) return;
 
     // We store the full JID (e.g. 1234@s.whatsapp.net or 1234@lid) to properly route messages back
     const whatsappNumber = from;
@@ -534,7 +557,11 @@ export const handleIncomingMessage = async (msg: proto.IWebMessageInfo) => {
 
                     await updateState(employee.id, { selectedFood: selectedFood.name, cartTotal: foodPrice });
 
-                    const result = await addToPlateAndVerify(employee, { ...state, selectedFood: selectedFood.name });
+                    const result = await addToPlateAndVerify(employee, {
+                        ...state,
+                        selectedFood: selectedFood.name,
+                        selectedFoodAddLink: selectedFood.addLink
+                    });
 
                     if (!result.success) {
                         await reply(`Failed to add ${selectedFood.name} to plate: ${result.error}\n\nPlease try again later.`);

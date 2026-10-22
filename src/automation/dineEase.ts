@@ -15,6 +15,11 @@ const getCategoryUrl = (meal: string) => {
 
 class DineEaseSession {
     private jar = new Map<string, string>();
+    private employee?: Employee;
+
+    constructor(employee?: Employee) {
+        this.employee = employee;
+    }
 
     private resolveUrl(url: string, base: string = DINE_EASE_URL): string {
         try {
@@ -45,7 +50,7 @@ class DineEaseSession {
         return Array.from(this.jar.entries()).map(([k, v]) => `${k}=${v}`).join('; ');
     }
 
-    async request(url: string, options: RequestInit = {}, maxRedirects = 5): Promise<Response> {
+    async request(url: string, options: RequestInit = {}, maxRedirects = 5, timeoutMs = 15000, isRetry = false): Promise<Response> {
         let currentUrl = this.resolveUrl(url);
         let redirects = 0;
 
@@ -53,21 +58,49 @@ class DineEaseSession {
             const headers = new Headers(options.headers || {});
             headers.set('Cookie', this.getCookieString());
             
-            const res = await fetch(currentUrl, { ...options, headers, redirect: 'manual' });
-            this.updateCookies(res);
+            const controller = new AbortController();
+            const timeoutTimer = setTimeout(() => controller.abort(), timeoutMs);
 
-            if (res.status >= 300 && res.status < 400 && redirects < maxRedirects) {
-                const loc = res.headers.get('location');
-                if (loc) {
-                    currentUrl = this.resolveUrl(loc, currentUrl);
-                    redirects++;
-                    if (options.method === 'POST' && (res.status === 302 || res.status === 303)) {
-                        options = { ...options, method: 'GET', body: undefined };
+            try {
+                const res = await fetch(currentUrl, {
+                    ...options,
+                    headers,
+                    redirect: 'manual',
+                    signal: controller.signal
+                });
+                this.updateCookies(res);
+
+                if (res.status >= 300 && res.status < 400 && redirects < maxRedirects) {
+                    const loc = res.headers.get('location');
+                    if (loc) {
+                        currentUrl = this.resolveUrl(loc, currentUrl);
+                        redirects++;
+                        if (options.method === 'POST' && (res.status === 302 || res.status === 303)) {
+                            options = { ...options, method: 'GET', body: undefined };
+                        }
+                        continue;
                     }
-                    continue;
                 }
+
+                // If redirected to login and this wasn't an intentional login request, re-authenticate automatically
+                if (!url.includes('/login') && currentUrl.includes('/login') && !isRetry) {
+                    if (this.employee?.dineEaseUsername && this.employee?.dineEasePassword) {
+                        console.log(`[DineEase] Session expired for ${this.employee.name}. Automatically re-authenticating...`);
+                        this.jar.clear();
+                        await this.loginWithCredentials(this.employee.dineEaseUsername, this.employee.dineEasePassword);
+                        return this.request(url, options, maxRedirects, timeoutMs, true);
+                    }
+                }
+
+                return res;
+            } catch (err: any) {
+                if (err.name === 'AbortError' || controller.signal.aborted) {
+                    throw new Error(`DineEase request timed out (${timeoutMs / 1000}s). The DineEase portal is slow or unreachable.`);
+                }
+                throw err;
+            } finally {
+                clearTimeout(timeoutTimer);
             }
-            return res;
         }
     }
 
@@ -129,7 +162,7 @@ const userSessions = new Map<number, DineEaseSession>();
 
 export const verifyAndSaveSession = async (employeeId: number, username: string, password: string): Promise<boolean> => {
     try {
-        const session = new DineEaseSession();
+        const session = new DineEaseSession({ id: employeeId, dineEaseUsername: username, dineEasePassword: password } as any);
         await session.loginWithCredentials(username, password);
         userSessions.set(employeeId, session);
         return true;
@@ -142,7 +175,7 @@ export const verifyAndSaveSession = async (employeeId: number, username: string,
 const getOrCreateSession = async (employee: Employee): Promise<DineEaseSession> => {
     let session = userSessions.get(employee.id);
     if (!session) {
-        session = new DineEaseSession();
+        session = new DineEaseSession(employee);
         await session.login(employee);
         userSessions.set(employee.id, session);
     }
@@ -291,21 +324,21 @@ export const addSpecialToPlateAndVerify = async (employee: Employee, special: { 
 export const addToPlateAndVerify = async (employee: Employee, state: ConversationState & { selectedFoodAddLink?: string }) => {
     try {
         const session = await getOrCreateSession(employee);
+        let targetAddLink = state.selectedFoodAddLink;
 
-        // We already extracted the addLink during scrape, but if not we can find it
-        // Actually we will just search it again to be safe
-        const url = getCategoryUrl(state.selectedMeal!);
-        const res = await session.request(url);
-        const html = await res.text();
-        const $ = cheerio.load(html);
+        if (!targetAddLink) {
+            const url = getCategoryUrl(state.selectedMeal!);
+            const res = await session.request(url);
+            const html = await res.text();
+            const $ = cheerio.load(html);
 
-        let targetAddLink = '';
-        $('li.item').each((i, el) => {
-            const name = $(el).find('.item-name').text().trim();
-            if (name === state.selectedFood) {
-                targetAddLink = $(el).find('.add-btn').attr('href') || '';
-            }
-        });
+            $('li.item').each((i, el) => {
+                const name = $(el).find('.item-name').text().trim();
+                if (name === state.selectedFood) {
+                    targetAddLink = $(el).find('.add-btn').attr('href') || '';
+                }
+            });
+        }
 
         if (!targetAddLink) throw new Error('Selected food no longer available on the menu.');
 
@@ -314,14 +347,6 @@ export const addToPlateAndVerify = async (employee: Employee, state: Conversatio
              throw new Error(`Failed to add to plate (Status: ${addRes.status}).`);
         }
 
-        // Verify Plate by loading dashboard
-        const dashRes = await session.request(DINE_EASE_URL);
-        const dashHtml = await dashRes.text();
-        const $dash = cheerio.load(dashHtml);
-        
-        const cartContent = $dash('.cart-view').text(); // or wherever cart items are
-        // We will just trust the server added it if we got 200/302, because scraping cart requires parsing the modal or cart view.
-        
         return { success: true };
     } catch (error: any) {
         console.error(`Add to Plate Error for ${employee.name}:`, error);
@@ -480,9 +505,7 @@ export const hasOrderedMealOnWebsite = async (employee: Employee, meal: string):
         
         // Fallback: Check if the "Add to Plate" buttons are available on the menu page
         const categoryUrl = getCategoryUrl(meal);
-        const menuResponse = await fetch(categoryUrl, {
-            headers: { 'Cookie': session.getCookieString() }
-        });
+        const menuResponse = await session.request(categoryUrl);
         const menuHtml = await menuResponse.text();
         const $menu = cheerio.load(menuHtml);
         
