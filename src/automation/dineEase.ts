@@ -128,29 +128,31 @@ class DineEaseSession {
             body: params.toString()
         });
 
-        // A successful login on DineEase returns a 302/303 redirect.
-        // If it didn't redirect, the credentials are invalid — fail fast without extra requests.
-        const isRedirect = (res.status === 302 || res.status === 303);
-        const loc = res.headers.get('location');
-
-        if (!isRedirect || !loc) {
-            throw new Error(`Login failed (Status: ${res.status}). No redirect after login — credentials are likely invalid.`);
+        // Check if DineEase returned an immediate rejection (Refresh header back to /login)
+        const refreshHeader = res.headers.get('refresh');
+        if (refreshHeader && refreshHeader.includes('/login')) {
+            throw new Error('Invalid credentials: login failed on DineEase.');
         }
 
-        // Follow the redirect and verify the dashboard content
-        const targetUrl = loc.startsWith('http') ? loc : `${DINE_EASE_URL}${loc}`;
-        const nextScreenRes = await this.request(targetUrl);
-        const nextHtml = await nextScreenRes.text();
+        // Because this.request() automatically follows HTTP 302/303 redirects,
+        // a successful login will have already followed the redirect to the dashboard.
+        // Elements from the DineEase dashboard (matching user screen):
+        // - "Your Plate" right-side panel
+        // - The logged-in Employee ID in the top right user menu
+        // - "Order your food before" / "Order pick up date" cutoff section
+        // - "BREAKFAST" / "LUNCH" / "DINNER" meal tabs
+        // - Logout modal / links
+        const html = await res.text();
+        const hasDashboardContent =
+            html.includes('Your Plate') ||
+            (username && html.includes(username)) ||
+            /logout/i.test(html) ||
+            /order\s+pick\s*up\s+date/i.test(html) ||
+            /order\s+your\s+food\s+before/i.test(html) ||
+            (html.includes('BREAKFAST') && html.includes('LUNCH'));
 
-        const hasNextScreenContent =
-            nextHtml.includes('logout') ||
-            nextHtml.includes('Logout') ||
-            nextHtml.includes('Your Plate') ||
-            nextHtml.includes('Order pick up date') ||
-            nextHtml.includes('Order your food before');
-
-        if (!hasNextScreenContent) {
-            throw new Error(`Login failed (Status: ${res.status}). Dashboard content not found after redirect.`);
+        if (!hasDashboardContent || /invalid\s+(?:username|password|credentials)/i.test(html)) {
+            throw new Error('Invalid credentials: login failed on DineEase.');
         }
     }
 
