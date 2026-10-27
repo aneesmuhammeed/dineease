@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Empty, Pill, StateLabel } from "@/components/Bits";
 import { Icon } from "@/components/Icon";
@@ -41,7 +41,7 @@ export function UsersView({
   initialFilter: Filter;
 }) {
   const router = useRouter();
-  const toast = useToast();
+  const [refreshing, startRefresh] = useTransition();
   const [rows, setRows] = useState(initial);
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [q, setQ] = useState("");
@@ -89,14 +89,9 @@ export function UsersView({
           <h1>Users</h1>
           <p>Everyone who has messaged the bot. Select a row to edit.</p>
         </div>
-        <button
-          className="btn"
-          onClick={() => {
-            router.refresh();
-            toast("Refreshed");
-          }}
-        >
-          <Icon name="refresh" size={16} /> Refresh
+        <button className="btn" disabled={refreshing} onClick={() => startRefresh(() => router.refresh())}>
+          {refreshing ? <i className="spinner" aria-hidden="true" /> : <Icon name="refresh" size={16} />}
+          {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
 

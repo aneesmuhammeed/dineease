@@ -12,7 +12,12 @@ function must<T>(res: { data: T | null; error: { message: string } | null }, wha
 }
 
 export async function loadAll(): Promise<{ employees: Employee[]; bookings: Booking[] }> {
-  if (isDemo()) return demoData();
+  if (isDemo()) {
+    // Optional: DEMO_DELAY_MS=1500 slows demo data down so loading states can be previewed.
+    const delay = Number(process.env.DEMO_DELAY_MS ?? 0);
+    if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+    return demoData();
+  }
 
   const [emps, creds, states, books] = await Promise.all([
     db().from("Employee").select(EMPLOYEE_COLUMNS).order("id"),

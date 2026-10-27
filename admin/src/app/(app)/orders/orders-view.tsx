@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Empty, Pill, statusLabel, statusTone } from "@/components/Bits";
 import { Icon } from "@/components/Icon";
@@ -21,6 +21,7 @@ const PAGE = 50;
 export function OrdersView({ initial, initialStatus }: { initial: Booking[]; initialStatus: string }) {
   const router = useRouter();
   const toast = useToast();
+  const [refreshing, startRefresh] = useTransition();
   const [status, setStatus] = useState(initialStatus);
   const [meal, setMeal] = useState("ALL");
   const [range, setRange] = useState<(typeof RANGES)[number]["key"]>(initialStatus === "FAILED" ? "all" : "30d");
@@ -87,14 +88,9 @@ export function OrdersView({ initial, initialStatus }: { initial: Booking[]; ini
           <p>Every booking the bot has tried to place.</p>
         </div>
         <div className="row">
-          <button
-            className="btn"
-            onClick={() => {
-              router.refresh();
-              toast("Refreshed");
-            }}
-          >
-            <Icon name="refresh" size={16} /> Refresh
+          <button className="btn" disabled={refreshing} onClick={() => startRefresh(() => router.refresh())}>
+            {refreshing ? <i className="spinner" aria-hidden="true" /> : <Icon name="refresh" size={16} />}
+            {refreshing ? "Refreshing…" : "Refresh"}
           </button>
           <button className="btn" onClick={exportCsv} disabled={filtered.length === 0}>
             <Icon name="download" size={16} /> Export CSV

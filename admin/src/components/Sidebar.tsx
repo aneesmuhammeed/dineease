@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "./Icon";
 import { ThemeToggle } from "./ThemeToggle";
@@ -12,6 +12,12 @@ const items = [
   { href: "/users", label: "Users", icon: "users" },
   { href: "/orders", label: "Orders", icon: "receipt" },
 ];
+
+/** Spinner on the link you just clicked, until its page has loaded. */
+function Pending() {
+  const { pending } = useLinkStatus();
+  return pending ? <i className="spinner nav-spin" aria-hidden="true" /> : null;
+}
 
 export function Sidebar() {
   const path = usePathname();
@@ -30,6 +36,7 @@ export function Sidebar() {
             <Link key={i.href} href={i.href} aria-current={active ? "page" : undefined}>
               <Icon name={i.icon} />
               <span>{i.label}</span>
+              <Pending />
             </Link>
           );
         })}
