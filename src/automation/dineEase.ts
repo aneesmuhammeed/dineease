@@ -13,6 +13,24 @@ const getCategoryUrl = (meal: string) => {
     return `${DINE_EASE_URL}/order?category=1`;
 };
 
+/**
+ * What the portal says when you try to add to the plate after already ordering:
+ * "Thank you for your order! You can order free meals only one time in a day."
+ */
+const ALREADY_ORDERED = /one time in a day/i;
+const ALREADY_ORDERED_ERROR = 'You already have a meal booked for that day on DineEase (it allows only one free meal per day).';
+
+/** A confirmed booking of ours for this meal, for the upcoming pick-up day. */
+export const findExistingBooking = (employeeId: number, meal: string) =>
+    prisma.booking.findFirst({
+        where: {
+            employeeId,
+            date: { gte: new Date(new Date().setHours(0, 0, 0, 0) + 24 * 60 * 60 * 1000) },
+            meal,
+            status: 'SUCCESS'
+        }
+    });
+
 class DineEaseSession {
     private jar = new Map<string, string>();
     private employee?: Employee;
@@ -320,6 +338,9 @@ export const addSpecialToPlateAndVerify = async (employee: Employee, special: { 
         if (addRes.status >= 400) {
             throw new Error(`Failed to add special to plate (Status: ${addRes.status}).`);
         }
+        if (ALREADY_ORDERED.test(await addRes.text())) {
+            throw new Error(ALREADY_ORDERED_ERROR);
+        }
 
         return { success: true };
     } catch (error: any) {
@@ -353,6 +374,9 @@ export const addToPlateAndVerify = async (employee: Employee, state: Conversatio
         if (addRes.status >= 400) {
              throw new Error(`Failed to add to plate (Status: ${addRes.status}).`);
         }
+        if (ALREADY_ORDERED.test(await addRes.text())) {
+            throw new Error(ALREADY_ORDERED_ERROR);
+        }
 
         return { success: true };
     } catch (error: any) {
@@ -367,14 +391,7 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
         const session = await getOrCreateSession(employee);
 
         if (state.selectedMeal) {
-            const existingBooking = await prisma.booking.findFirst({
-                where: {
-                    employeeId: employee.id,
-                    date: { gte: new Date(new Date().setHours(0, 0, 0, 0) + 24 * 60 * 60 * 1000) },
-                    meal: state.selectedMeal,
-                    status: 'SUCCESS'
-                }
-            });
+            const existingBooking = await findExistingBooking(employee.id, state.selectedMeal);
 
             if (existingBooking) {
                 await closeUserPage(employee.id);
@@ -500,32 +517,102 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
         };
     }
 };
-export const hasOrderedMealOnWebsite = async (employee: Employee, meal: string): Promise<boolean> => {
+
+export type BookedCheck = {
+    /** True when the reminder should be skipped. */
+    booked: boolean;
+    /** Why: our own records, what the portal shows, or "unchecked" when we could not tell. */
+    reason: 'db' | 'portal' | 'unchecked';
+    detail?: string;
+};
+
+/**
+ * Empties the portal "plate" using the remove links in the cart popup.
+ * Returns true only when the dashboard no longer offers a place-order link.
+ */
+const clearPlate = async (session: DineEaseSession): Promise<boolean> => {
+    for (let round = 0; round < 5; round++) {
+        const $ = cheerio.load(await (await session.request(DINE_EASE_URL)).text());
+        if ($('a[href*="placeorder"]').length === 0) return true;
+
+        const removeLinks = $('#cartModal a[href]')
+            .map((_, a) => $(a).attr('href') || '')
+            .get()
+            .filter((href) => /remove|delete|clear|empty/i.test(href));
+        if (removeLinks.length === 0) return false;
+        for (const href of removeLinks) await session.request(href);
+    }
+    return false;
+};
+
+/**
+ * The portal only reveals "already ordered" when you press Add to plate. So we press it once:
+ * - message shown  -> already booked, nothing was added;
+ * - no message     -> the item WAS added, so we take it back out of the plate straight away.
+ * Only runs when REMINDER_PORTAL_PROBE=on (see checkMealBooked).
+ */
+const probeAddToPlate = async (session: DineEaseSession, addLink: string, who: string): Promise<boolean> => {
+    const text = await (await session.request(addLink)).text();
+    if (ALREADY_ORDERED.test(text)) return true;
+
+    let cleaned = false;
+    try {
+        cleaned = await clearPlate(session);
+    } catch (error) {
+        console.error(`[Reminder] Clearing the plate failed for ${who}:`, error);
+    }
+    if (!cleaned) {
+        console.error(`[Reminder] WARNING: a probe item may still be on ${who}'s plate. Turn REMINDER_PORTAL_PROBE off until plate removal is fixed.`);
+    }
+    return false;
+};
+
+/**
+ * Has this employee already booked `meal` for the upcoming pick-up day?
+ * 1. our own Booking records (cheap, no login), then
+ * 2. the portal itself: log in, open the menu, and (if REMINDER_PORTAL_PROBE=on) press Add to plate
+ *    once to see whether the portal answers "only one free meal a day".
+ * Fails open: anything we cannot verify returns booked:false, so a reminder is still sent.
+ */
+export const checkMealBooked = async (employee: Employee, meal: string): Promise<BookedCheck> => {
+    try {
+        if (await findExistingBooking(employee.id, meal)) {
+            return { booked: true, reason: 'db' };
+        }
+    } catch (error) {
+        console.error(`[Reminder] DB booking check failed for ${employee.name}:`, error);
+    }
+
+    if (!employee.dineEaseUsername || !employee.dineEasePassword) {
+        return { booked: false, reason: 'unchecked', detail: 'no saved DineEase login' };
+    }
+
     try {
         const session = await getOrCreateSession(employee);
-        
-        // Try the My Orders page first to see if we can parse it in the future
-        const response = await fetch('https://dineeas.com/my-orders', {
-            headers: { 'Cookie': session.getCookieString() }
-        });
-        // We could parse response.text() here if we knew the structure.
-        
-        // Fallback: Check if the "Add to Plate" buttons are available on the menu page
-        const categoryUrl = getCategoryUrl(meal);
-        const menuResponse = await session.request(categoryUrl);
-        const menuHtml = await menuResponse.text();
-        const $menu = cheerio.load(menuHtml);
-        
-        const addButtons = $menu('.add-btn');
-        
-        // If there are no add buttons, they likely already ordered, or the meal is closed.
-        if (addButtons.length === 0) {
-            return true; 
+        const res = await session.request(getCategoryUrl(meal));
+        const $ = cheerio.load(await res.text());
+
+        // A login form or an error page says nothing about bookings.
+        if (res.status >= 400 || $('input[name="password"]').length > 0) {
+            return { booked: false, reason: 'unchecked', detail: `unexpected portal page (status ${res.status})` };
         }
-        
-        return false;
-    } catch (error) {
-        console.error(`Error checking if ${employee.name} ordered ${meal}:`, error);
-        return false; // Fail open (send reminder if we can't check)
+
+        const firstAddLink = $('li.item .add-btn').first().attr('href');
+        if (!firstAddLink) {
+            // Nothing to order at all: closed, or no menu. A reminder would be useless.
+            return { booked: true, reason: 'portal', detail: `no orderable items (${$('li.item').length} listed)` };
+        }
+
+        if (process.env.REMINDER_PORTAL_PROBE !== 'on') {
+            return { booked: false, reason: 'unchecked', detail: 'portal probe is off (REMINDER_PORTAL_PROBE)' };
+        }
+
+        const booked = await probeAddToPlate(session, firstAddLink, employee.name);
+        return booked
+            ? { booked: true, reason: 'portal', detail: 'portal says one free meal per day' }
+            : { booked: false, reason: 'portal', detail: 'portal accepted the add, so nothing is booked yet' };
+    } catch (error: any) {
+        console.error(`[Reminder] Portal check failed for ${employee.name}:`, error);
+        return { booked: false, reason: 'unchecked', detail: error?.message || 'portal check failed' };
     }
 };
