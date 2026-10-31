@@ -1,3 +1,5 @@
+import dns from 'node:dns';
+dns.setDefaultResultOrder('ipv4first');
 import { Employee, ConversationState } from '@prisma/client';
 import * as cheerio from 'cheerio';
 import prisma from '../db/prisma';
@@ -111,6 +113,43 @@ class DineEaseSession {
                     }
                 }
 
+                // Check if this response is an anti-DDoS / Cloudflare / Engintron challenge page
+                const clone = res.clone();
+                const text = await clone.text();
+                const isChallengePage =
+                    text.includes('One moment, please') ||
+                    (text.includes('window.location.reload') && text.includes('setTimeout')) ||
+                    text.includes('Checking your browser before accessing');
+
+                if (isChallengePage) {
+                    console.warn(`[DineEase] Anti-DDoS / Waiting challenge page detected on ${currentUrl} (Status: ${res.status}).`);
+                    console.warn(`[DineEase] Response Headers:`, Object.fromEntries(res.headers.entries()));
+                    console.warn(`[DineEase] Current Cookie Jar:`, this.getCookieString());
+                    console.warn(`[DineEase] Full Challenge HTML:\n--------------------\n${text}\n--------------------`);
+
+                    // Check if the script assigns a cookie directly: document.cookie = "..."
+                    const cookieMatch = text.match(/document\.cookie\s*=\s*['"]([^'"]+)['"]/);
+                    if (cookieMatch) {
+                        const rawCookie = cookieMatch[1].split(';')[0].trim();
+                        const eq = rawCookie.indexOf('=');
+                        if (eq !== -1) {
+                            const ck = rawCookie.substring(0, eq).trim();
+                            const cv = rawCookie.substring(eq + 1).trim();
+                            this.jar.set(ck, cv);
+                            console.log(`[DineEase] Set challenge cookie: ${ck}=${cv}`);
+                        }
+                    }
+
+                    if (redirects < maxRedirects) {
+                        const waitMatch = text.match(/setTimeout\s*\([^,]+,\s*(\d+)\)/i);
+                        const waitMs = waitMatch ? parseInt(waitMatch[1], 10) + 1000 : 6000;
+                        console.log(`[DineEase] Waiting ${waitMs}ms before retrying challenge request to ${currentUrl}...`);
+                        await new Promise(resolve => setTimeout(resolve, waitMs));
+                        redirects++;
+                        continue;
+                    }
+                }
+
                 return res;
             } catch (err: any) {
                 if (err.name === 'AbortError' || controller.signal.aborted) {
@@ -175,8 +214,10 @@ class DineEaseSession {
         const hasInvalidText = /invalid\s+(?:username|password|credentials)/i.test(html);
 
         if (!hasDashboardContent || hasInvalidText) {
-            const preview = html.replace(/\s+/g, ' ').trim().substring(0, 300);
-            console.error(`[DineEase] Login check failed for "${username}". Status: ${res.status}, Preview: ${preview}`);
+            console.error(`[DineEase] Login check failed for "${username}". Status: ${res.status}, URL: ${res.url || DINE_EASE_URL}`);
+            console.error(`[DineEase] Response Headers:`, Object.fromEntries(res.headers.entries()));
+            console.error(`[DineEase] Current Cookie Jar:`, this.getCookieString());
+            console.error(`[DineEase] Full Response HTML:\n--------------------\n${html}\n--------------------`);
             if (hasInvalidText) {
                 throw new Error('Invalid credentials: login failed on DineEase.');
             }
