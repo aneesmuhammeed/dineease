@@ -428,14 +428,23 @@ const processUserMessage = async (msg: proto.IWebMessageInfo, from: string) => {
 
                 await reply('⏳ Verifying your credentials with DineEase, please wait a moment...');
 
-                const isValid = await verifyAndSaveSession(employee.id, username, enteredPassword);
+                const verifyResult = await verifyAndSaveSession(employee.id, username, enteredPassword);
 
-                if (!isValid) {
-                    await reply(
-                        '❌ *Login Failed!*\n\n' +
-                        'The Employee ID or password you entered is incorrect on DineEase.\n\n' +
-                        'Please enter your DineEase *Password* again to retry (or reply with *HI* to re-enter your Employee ID):'
-                    );
+                if (!verifyResult.success) {
+                    const isCredError = verifyResult.error?.includes('Invalid credentials');
+                    if (isCredError) {
+                        await reply(
+                            '❌ *Login Failed!*\n\n' +
+                            'The Employee ID or password you entered is incorrect on DineEase.\n\n' +
+                            'Please enter your DineEase *Password* again to retry (or reply with *HI* to re-enter your Employee ID):'
+                        );
+                    } else {
+                        await reply(
+                            '❌ *DineEase Connection Error!*\n\n' +
+                            `${verifyResult.error || 'Unable to connect to the DineEase portal.'}\n\n` +
+                            'Please check your server logs or try again shortly.'
+                        );
+                    }
                     break;
                 }
 

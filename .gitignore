@@ -12,6 +12,3 @@ dist
 RemoteAuth/
 RemoteAuth.zip
 *.zip
-
-# Pages captured from the DineEase portal (may contain personal data)
-scripts/captured/
