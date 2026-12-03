@@ -1,4 +1,4 @@
-import makeWASocket, { DisconnectReason } from '@whiskeysockets/baileys';
+import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
@@ -55,11 +55,14 @@ export const initWhatsApp = async () => {
 
     try {
         const { state, saveCreds } = await usePrismaAuthState('baileys-session');
+        const { version, isLatest } = await fetchLatestBaileysVersion();
+        console.log(`[WhatsApp] Using WA Web v${version.join('.')} (isLatest: ${isLatest})`);
 
         const sock = makeWASocket({
+            version,
             auth: state,
-            printQRInTerminal: false,
-            logger: pino({ level: 'silent' }) as any
+            browser: Browsers.ubuntu('Chrome'),
+            logger: pino({ level: 'warn' }) as any
         });
 
         whatsappSocket = sock;
@@ -92,8 +95,9 @@ export const initWhatsApp = async () => {
             if (connection === 'close') {
                 isWhatsAppConnected = false;
                 const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode;
+                const reason = (lastDisconnect?.error as Error)?.message;
                 const isLoggedOut = statusCode === DisconnectReason.loggedOut;
-                console.log(`[WhatsApp] Connection closed (status: ${statusCode}). Logged out: ${isLoggedOut}`);
+                console.log(`[WhatsApp] Connection closed (status: ${statusCode}, reason: ${reason}). Logged out: ${isLoggedOut}`);
 
                 if (isLoggedOut) {
                     console.warn('[WhatsApp] Session logged out or invalidated. Clearing old credentials from DB and generating fresh QR code...');
