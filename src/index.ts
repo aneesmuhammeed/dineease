@@ -28,16 +28,16 @@ const main = async () => {
 
     // 3. Start the timeout sweeper
     startTimeoutSweeper();
-    
+
     // 4. Express Server for Render Web Service & QR Management
     const app = express();
     const port = process.env.PORT || 3000;
 
     app.get('/', (req, res) => {
-        const statusHtml = isWhatsAppConnected 
+        const statusHtml = isWhatsAppConnected
             ? '<span style="color:#10b981; font-weight:bold;">CONNECTED 🟢</span>'
-            : (currentQR 
-                ? '<span style="color:#f59e0b; font-weight:bold;">AWAITING QR SCAN 🟡</span>' 
+            : (currentQR
+                ? '<span style="color:#f59e0b; font-weight:bold;">AWAITING QR SCAN 🟡</span>'
                 : '<span style="color:#ef4444; font-weight:bold;">DISCONNECTED / INITIALIZING 🔴</span>');
 
         res.send(`
@@ -83,7 +83,7 @@ const main = async () => {
             timestamp: new Date().toISOString()
         });
     });
-    
+
     app.get('/qr', (req, res) => {
         if (isWhatsAppConnected) {
             res.send(`

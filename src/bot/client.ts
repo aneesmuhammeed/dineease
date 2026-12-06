@@ -1,4 +1,4 @@
-import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
+import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, WAVersion } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
@@ -10,6 +10,32 @@ export let isWhatsAppConnected = false;
 export let currentQR = '';
 
 let isReconnecting = false;
+let reconnectAttempts = 0;
+let lastKnownGoodVersion: WAVersion = [2, 3000, 1056491763];
+
+const getReconnectDelayMs = () => {
+    const delay = Math.min(3000 * Math.pow(2, reconnectAttempts), 60000);
+    reconnectAttempts++;
+    return delay;
+};
+
+const resolveWAVersion = async (): Promise<{ version: WAVersion; isLatest: boolean }> => {
+    const baileysRes = await fetchLatestBaileysVersion();
+    if (baileysRes.isLatest) {
+        lastKnownGoodVersion = baileysRes.version;
+        return { version: baileysRes.version, isLatest: true };
+    }
+
+    console.warn('[WhatsApp] fetchLatestBaileysVersion failed, trying fetchLatestWaWebVersion...', baileysRes.error);
+    const waWebRes = await fetchLatestWaWebVersion();
+    if (waWebRes.isLatest) {
+        lastKnownGoodVersion = waWebRes.version;
+        return { version: waWebRes.version, isLatest: true };
+    }
+
+    console.warn('[WhatsApp] fetchLatestWaWebVersion also failed, using last known good version:', lastKnownGoodVersion.join('.'), waWebRes.error);
+    return { version: lastKnownGoodVersion, isLatest: false };
+};
 
 export const resetWhatsAppSession = async () => {
     console.log('[WhatsApp] Resetting WhatsApp session from database...');
@@ -55,7 +81,7 @@ export const initWhatsApp = async () => {
 
     try {
         const { state, saveCreds } = await usePrismaAuthState('baileys-session');
-        const { version, isLatest } = await fetchLatestBaileysVersion();
+        const { version, isLatest } = await resolveWAVersion();
         console.log(`[WhatsApp] Using WA Web v${version.join('.')} (isLatest: ${isLatest})`);
 
         const sock = makeWASocket({
@@ -89,6 +115,7 @@ export const initWhatsApp = async () => {
             if (connection === 'open') {
                 isWhatsAppConnected = true;
                 currentQR = '';
+                reconnectAttempts = 0;
                 console.log('✅ WhatsApp Client is successfully connected and ready!');
             }
 
@@ -108,11 +135,12 @@ export const initWhatsApp = async () => {
                         initWhatsApp();
                     }, 3000);
                 } else {
-                    console.log('[WhatsApp] Disconnected temporarily. Reconnecting in 3 seconds...');
+                    const delayMs = getReconnectDelayMs();
+                    console.log(`[WhatsApp] Disconnected temporarily. Reconnecting in ${Math.round(delayMs / 1000)} seconds...`);
                     isReconnecting = false;
                     setTimeout(() => {
                         initWhatsApp();
-                    }, 3000);
+                    }, delayMs);
                 }
             }
         });
