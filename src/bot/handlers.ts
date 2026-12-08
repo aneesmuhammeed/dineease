@@ -517,6 +517,7 @@ const processUserMessage = async (msg: proto.IWebMessageInfo, from: string) => {
 
                     pendingOptionsCache.set(employee.id, foodOptions);
                     if (bookingInfo) bookingInfoCache.set(employee.id, bookingInfo);
+                    else bookingInfoCache.delete(employee.id);
 
                     let headerText = `🍛 ${selectedMeal} Options`;
                     if (bookingInfo?.pickUpDate) {
@@ -624,6 +625,9 @@ const processUserMessage = async (msg: proto.IWebMessageInfo, from: string) => {
                                 console.error('Final order execution error:', orderErr);
                                 await reply(`❌ Order Failed.\nReason: ${orderErr?.message || 'Error communicating with DineEase'}\n\nPlease try again by replying with "HI".`);
                             }
+                            selectedLunchCache.delete(employee.id);
+                            pendingSpecialsCache.delete(employee.id);
+                            bookingInfoCache.delete(employee.id);
                             await resetState(employee.id);
                             return;
                         }
@@ -672,6 +676,7 @@ const processUserMessage = async (msg: proto.IWebMessageInfo, from: string) => {
                     }
                     selectedLunchCache.delete(employee.id);
                     pendingSpecialsCache.delete(employee.id);
+                    bookingInfoCache.delete(employee.id);
                     await resetState(employee.id);
                     return;
                 }
@@ -681,6 +686,7 @@ const processUserMessage = async (msg: proto.IWebMessageInfo, from: string) => {
                     await reply('Order cancelled. Reply with "HI" to start again.');
                     selectedLunchCache.delete(employee.id);
                     pendingSpecialsCache.delete(employee.id);
+                    bookingInfoCache.delete(employee.id);
                     await resetState(employee.id);
                     return;
                 }
@@ -783,12 +789,14 @@ const processUserMessage = async (msg: proto.IWebMessageInfo, from: string) => {
                     }
                     selectedLunchCache.delete(employee.id);
                     pendingSpecialsCache.delete(employee.id);
+                    bookingInfoCache.delete(employee.id);
                     await resetState(employee.id);
                 } else if (firstLetter === 'C' || cleanText === 'cancel' || cleanText === 'no' || cleanText === 'stop') {
                     await closeUserPage(employee.id);
                     await reply('Order cancelled. Reply with "HI" to start again.');
                     selectedLunchCache.delete(employee.id);
                     pendingSpecialsCache.delete(employee.id);
+                    bookingInfoCache.delete(employee.id);
                     await resetState(employee.id);
                 } else {
                     await reply('Please reply with P to confirm your order, or C to cancel.');

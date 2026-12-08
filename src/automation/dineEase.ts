@@ -503,7 +503,17 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
         const $success = cheerio.load(successHtml);
 
         const errorAlert = $success('.alert-danger, .error-msg').text().trim();
+        const warningAlert = $success('.alert-warning, .alert-info').text().trim();
+        const alertText = errorAlert || warningAlert;
         if (errorAlert && !successHtml.includes('Reference ID') && !successHtml.includes('Order Confirmed')) {
+            if (/already\s+(?:booked|ordered|placed|exists?)/i.test(errorAlert)) {
+                await closeUserPage(employee.id);
+                return {
+                    success: false,
+                    isAlreadyBooked: true,
+                    error: errorAlert
+                };
+            }
             throw new Error(`DineEase message: ${errorAlert}`);
         }
 
@@ -521,6 +531,28 @@ export const processFinalOrder = async (employee: Employee, state: ConversationS
         });
 
         // The URL usually contains the order reference or we can parse it from HTML.
+        const hasConfirmationTable = Object.keys(orderDetails).length > 0;
+        const hasConfirmedText = /order\s+confirmed|reference\s+id/i.test(successHtml);
+
+        if (!hasConfirmationTable && !hasConfirmedText) {
+            const pageText = $success('body').text().replace(/\s+/g, ' ').trim();
+            const alreadyBookedMatch = /already\s+(?:booked|ordered|placed|exists?)/i.test(alertText || pageText);
+
+            console.error(`[DineEase] Order confirmation missing for ${employee.name}. Status: ${orderRes.status}, URL: ${orderRes.url}`);
+            console.error(`[DineEase] Alert: "${alertText}", Page snippet: "${pageText.slice(0, 500)}"`);
+
+            if (alreadyBookedMatch) {
+                await closeUserPage(employee.id);
+                return {
+                    success: false,
+                    isAlreadyBooked: true,
+                    error: alertText || `You already have an active booking for ${state.selectedMeal} on DineEase.`
+                };
+            }
+
+            throw new Error(alertText || 'DineEase did not return an order confirmation. You may have already booked this meal on the website—please check My Orders on DineEase.');
+        }
+
         const refMatch = payInStoreLink.match(/placeorder\/(\d+)/);
         const orderRefId = orderDetails['Reference ID'] || (refMatch ? refMatch[1] : `ORDER-${Date.now()}`);
 
